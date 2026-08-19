@@ -1,0 +1,4 @@
+project_id = "saba-manager"
+
+[functions.api]
+verify_jwt = false

@@ -1,0 +1,23 @@
+# Runtime configuration and persistent local data
+.env
+.env.*
+!.env.example
+supabase/functions/.env
+supabase/functions/.env.*
+data/
+
+# Dependencies and diagnostics
+node_modules/
+npm-debug.log*
+coverage/
+
+# Operating-system and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Deno/Supabase local caches and CLI state
+supabase/functions/**/node_modules/
+supabase/.temp/
+.supabase/

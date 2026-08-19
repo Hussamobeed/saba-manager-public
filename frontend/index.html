@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SABA Manager — منصة آمنة لإدارة MikroTik Hotspot وUser Manager.">
+  <title>SABA Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=15">
+</head>
+<body>
+  <main id="login-view" class="auth-shell">
+    <section class="auth-brand-panel">
+      <div class="brand-lockup"><span class="brand-mark">S</span><div><strong>SABA</strong><small>MANAGER</small></div></div>
+      <p class="eyebrow">إدارة MikroTik بصورة أبسط وأكثر أماناً</p>
+    </section>
+
+    <section class="auth-card glass-card">
+      <div id="auth-login-screen">
+        <div class="card-heading"><p class="eyebrow">SABA MANAGER</p><h2>تسجيل الدخول</h2><p>أدخل بيانات حساب الإدارة للوصول إلى مساحة العمل.</p></div>
+        <form id="app-login-form" class="form-grid compact">
+          <label class="field full">البريد الإلكتروني<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="admin@example.com"></label>
+          <label class="field full">كلمة المرور<input name="password" type="password" required maxlength="256" autocomplete="current-password" placeholder="••••••••"></label>
+          <button class="button primary full" type="submit">تسجيل الدخول</button>
+          <button id="open-signup" class="button secondary full" type="button">إنشاء حساب جديد</button>
+        </form>
+      </div>
+
+      <div id="auth-setup-screen" hidden>
+        <div class="card-heading"><p class="eyebrow">حساب جديد</p><h2>إنشاء حساب</h2><p>استخدم بريداً إلكترونياً حقيقياً وكلمة مرور فقط. عند تفعيل تأكيد البريد في Supabase ستصلك رسالة التحقق قبل تسجيل الدخول.</p></div>
+        <form id="app-setup-form" class="form-grid compact" novalidate>
+          <label class="field full">البريد الإلكتروني<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="admin@example.com"></label>
+          <label class="field full">كلمة المرور <small>12 حرفاً على الأقل</small><input name="password" type="password" required maxlength="256" autocomplete="new-password" placeholder="••••••••••••"></label>
+          <label class="field full">تأكيد كلمة المرور<input name="confirmPassword" type="password" required maxlength="256" autocomplete="new-password" placeholder="••••••••••••"></label>
+          <button class="button primary full" type="submit">إنشاء الحساب</button>
+          <button id="back-to-login" class="button secondary full" type="button">لدي حساب، تسجيل الدخول</button>
+        </form>
+      </div>
+
+      <div id="device-onboarding" hidden>
+        <div class="card-heading"><p class="eyebrow">إعداد الجهاز</p><h2 id="connect-title">أضف جهاز MikroTik</h2><p>أضف جهازك الأول الآن. تبقى بيانات الاتصال داخل الخادم وتُشفَّر عند حفظها.</p></div>
+        <details class="disclosure-panel device-choice">
+          <summary><span>إضافة جهاز جديد</span><small>بيانات اتصال جديدة</small></summary>
+          <form id="connect-form" class="form-grid compact disclosure-body">
+            <label class="field full">اسم الجهاز<input name="name" maxlength="80" placeholder="فرع المكتب"></label>
+            <label class="field">عنوان الراوتر<input name="host" required maxlength="253" autocomplete="url" placeholder="192.168.88.1"></label>
+            <label class="field">منفذ API<input name="port" required type="number" min="1" max="65535" value="8728"></label>
+            <label class="field">اسم مستخدم MikroTik<input name="username" required maxlength="128" autocomplete="username" placeholder="admin"></label>
+            <label class="field">كلمة مرور MikroTik<input name="password" required type="password" maxlength="256" autocomplete="current-password" placeholder="••••••••"></label>
+            <label class="field full">رابط دخول الهوتسبوت <small>مطلوب لرموز QR فقط</small><input name="hotspotUrl" type="url" maxlength="512" placeholder="http://hotspot.example"></label>
+            <div class="options full"><label class="check"><input name="remember" type="checkbox" checked> حفظ هذا الجهاز</label><label class="check"><input name="tls" type="checkbox"> استخدام TLS API <small>(غالباً المنفذ 8729)</small></label></div>
+            <button class="button primary full" type="submit">اختبار الجهاز وفتح لوحة التحكم</button>
+          </form>
+        </details>
+        <details id="saved-device-area" class="disclosure-panel device-choice">
+          <summary><span>اختيار جهاز محفوظ</span><small>اتصال سابق</small></summary>
+          <div class="disclosure-body"><div class="inline-controls"><select id="saved-connection-select" aria-label="أجهزة MikroTik المحفوظة"><option value="">لا توجد أجهزة محفوظة</option></select><button id="connect-saved" class="button secondary" type="button">اتصال</button><button id="delete-saved-login" class="button danger ghost" type="button" title="حذف الجهاز المحفوظ">حذف</button></div></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <main id="app-view" class="app-shell" hidden>
+    <aside class="sidebar" id="app-sidebar">
+      <div class="sidebar-top"><div class="sidebar-brand"><span class="brand-mark">S</span><div><strong>SABA</strong><small>MANAGER</small></div></div><button id="sidebar-toggle" class="icon-button" type="button" aria-label="طي القائمة">☰</button></div>
+      <nav aria-label="التنقل الرئيسي" class="sidebar-nav">
+        <button class="nav-item active" data-page="dashboard"><span>◈</span><b>لوحة التحكم</b></button>
+        <details class="nav-section"><summary><span>◌</span><b>الهوتسبوت</b><i>⌄</i></summary><div class="nav-section-links"><button class="nav-item" data-page="vouchers">إنشاء كروت</button><button class="nav-item" data-page="profiles">ملفات الكروت</button><button class="nav-item" data-page="clients">النشطين حالياً</button></div></details>
+        <details class="nav-section"><summary><span>◎</span><b>يوزرمنجر</b><i>⌄</i></summary><div class="nav-section-links"><button class="nav-item um-nav" data-page="um-generate">إنشاء كروت يوزرمنجر</button><button class="nav-item um-nav" data-page="um-templates">قوالب الطباعة</button><button class="nav-item um-nav" data-page="um-sessions">الجلسات</button><button class="nav-item um-nav" data-page="um-report">التقارير المالية</button><button class="nav-item um-nav" data-page="um-old-cards">الكروت القديمة</button><button class="nav-item um-nav" data-page="um-library">الملفات المحفوظة</button></div></details>
+        <button class="nav-item" data-page="connections"><span>◈</span><b>أجهزة MikroTik</b></button>
+      </nav>
+      <div class="sidebar-footer"><span id="router-label">لم يتم اختيار جهاز</span><span id="app-user-label"></span><button id="disconnect-router-button" class="button ghost light" type="button">تبديل الجهاز</button><button id="logout-button" class="button ghost light" type="button">تسجيل الخروج</button></div>
+        </aside>
+    <button id="mobile-nav-backdrop" class="mobile-nav-backdrop" type="button" aria-label="إغلاق القائمة" tabindex="-1"></button>
+    <section class="workspace">
+      <header class="topbar"><div><p class="eyebrow" id="page-kicker">SABA MANAGER</p><h1 id="page-title">لوحة التحكم</h1></div><div class="topbar-actions"><button id="mobile-nav-toggle" class="icon-button" type="button" aria-label="فتح القائمة" aria-controls="app-sidebar" aria-expanded="false">☰</button><button id="refresh-button" class="button secondary" type="button">تحديث البيانات</button></div></header>
+      <div id="load-status" class="load-status" role="status" aria-live="polite" hidden>
+        <div class="load-status-row"><span class="load-spinner" aria-hidden="true"></span><strong id="load-status-text">Contacting MikroTik…</strong><span id="load-status-detail">Please wait</span></div>
+        <div class="load-track" aria-hidden="true"><span></span></div>
+      </div>
+
+      <section class="page active" id="page-dashboard" aria-label="Dashboard">
+        <div class="metrics">
+          <article class="metric"><span>Active users</span><strong id="metric-active">—</strong><small>Current hotspot sessions</small></article>
+          <article class="metric"><span>Clients</span><strong id="metric-clients">—</strong><small>Authorized hotspot hosts</small></article>
+          <article class="metric"><span>Vouchers</span><strong id="metric-vouchers">—</strong><small>Router user records</small></article>
+          <article class="metric"><span>Profiles</span><strong id="metric-profiles">—</strong><small>Hotspot packet profiles</small></article>
+        </div>
+        <article class="panel">
+          <div class="panel-heading"><div><h2>Active hotspot users</h2><p>Disconnect an active session without deleting its voucher.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Host</th><th>User</th><th>Uptime</th><th>IP address</th><th>MAC address</th><th>Description</th><th></th></tr></thead><tbody id="active-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-vouchers" aria-label="Vouchers">
+        <div class="split-layout">
+          <article class="panel"><div class="panel-heading"><div><h2>Create voucher</h2><p>Add one hotspot account with a time and data quota.</p></div></div>
+            <form id="voucher-form" class="form-grid compact">
+              <label class="field">Username<input name="username" required maxlength="64"></label>
+              <label class="field">Password<input name="password" required maxlength="128"></label>
+              <label class="field full">Description<input name="comment" maxlength="160" placeholder="Optional note"></label>
+              <label class="field">Uptime limit<select name="limitUptime"><option value="0">Unlimited</option><option value="1h">1 hour</option><option value="2h">2 hours</option><option value="6h" selected>6 hours</option><option value="12h">12 hours</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option></select></label>
+              <label class="field">Data quota (GB)<input name="limitBytesGb" type="number" min="0" max="10000" step="1" value="0"></label>
+              <label class="field full">Profile<select id="voucher-profile" name="profile" required><option value="">Load profiles first</option></select></label>
+              <button class="button primary full" type="submit">Create voucher</button>
+            </form>
+          </article>
+          <article class="panel"><div class="panel-heading"><div><h2>Generate voucher batch</h2><p>Create up to 50 random voucher codes in one operation.</p></div></div>
+            <form id="batch-form" class="form-grid compact">
+              <label class="field">Quantity<input name="count" type="number" required min="1" max="50" value="10"></label>
+              <label class="field">Credential mode<select name="samePassword"><option value="true">Username = password</option><option value="false">Separate passwords</option></select></label>
+              <label class="field">Uptime limit<select name="limitUptime"><option value="0">Unlimited</option><option value="1h">1 hour</option><option value="2h">2 hours</option><option value="6h" selected>6 hours</option><option value="12h">12 hours</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option></select></label>
+              <label class="field">Data quota (GB)<input name="limitBytesGb" type="number" min="0" max="10000" step="1" value="0"></label>
+              <label class="field full">Profile<select id="batch-profile" name="profile" required><option value="">Load profiles first</option></select></label>
+              <label class="field full">Batch description<input name="comment" maxlength="160" placeholder="Optional note"></label>
+              <button class="button primary full" type="submit">Generate batch</button>
+            </form>
+          </article>
+        </div>
+        <article class="panel full-panel"><div class="panel-heading"><div><h2>Voucher list</h2><p>Passwords are intentionally hidden here. Open the QR action for a single voucher when needed.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th>Profile</th><th>Uptime</th><th>Quota</th><th>Used</th><th>Description</th><th></th></tr></thead><tbody id="voucher-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-profiles" aria-label="Profiles">
+        <div class="split-layout">
+          <article class="panel"><div class="panel-heading"><div><h2>Create hotspot profile</h2><p>Profiles retain the legacy idle, keepalive, refresh, and cookie defaults.</p></div></div>
+            <form id="profile-form" class="form-grid compact">
+              <label class="field full">Profile name<input name="name" required maxlength="64" placeholder="6h-2mbps"></label>
+              <label class="field">Shared users<input name="sharedUsers" type="number" required min="0" max="1000" value="1"></label>
+              <label class="field">Upload rate<select name="uploadLimit"><option>128k</option><option selected>256k</option><option>512k</option><option>1M</option><option>2M</option><option>5M</option><option>10M</option><option>20M</option><option>50M</option><option>100M</option></select></label>
+              <label class="field full">Download rate<select name="downloadLimit"><option>128k</option><option>256k</option><option selected>512k</option><option>1M</option><option>2M</option><option>5M</option><option>10M</option><option>20M</option><option>50M</option><option>100M</option></select></label>
+              <button class="button primary full" type="submit">Create profile</button>
+            </form>
+          </article>
+          <article class="panel tip-panel"><p class="eyebrow">COMPATIBILITY NOTE</p><h2>Legacy packet defaults</h2><p>New profiles use the original fixed values: <strong>5-minute idle timeout</strong>, <strong>5-minute keepalive timeout</strong>, <strong>1-minute status refresh</strong>, a <strong>24-hour MAC cookie</strong>, and the <strong>userVoucher</strong> address list.</p></article>
+        </div>
+        <article class="panel full-panel"><div class="panel-heading"><div><h2>Hotspot profiles</h2><p>Profiles from <code>/ip/hotspot/user/profile</code>.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th>Shared users</th><th>Idle timeout</th><th>Rate limit</th><th>MAC cookie</th><th>Address list</th><th></th></tr></thead><tbody id="profile-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-clients" aria-label="Clients">
+        <article class="panel"><div class="panel-heading"><div><h2>Hotspot clients</h2><p>Remove a client to clear both its active session and hotspot host record.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Host</th><th>Username</th><th>IP address</th><th>MAC address</th><th>Uptime</th><th>Status</th><th>Description</th><th></th></tr></thead><tbody id="client-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-connections" aria-label="Saved connections">
+        <article class="panel"><div class="panel-heading"><div><h2>Saved router connections</h2><p>Connection passwords are encrypted in the persistent Docker data volume.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Label</th><th>Host</th><th>API port</th><th>API type</th><th>Updated</th><th></th></tr></thead><tbody id="connection-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-um-generate" aria-label="User Manager generate">
+        <div class="um-studio-grid">
+          <div class="um-studio-main">
+            <article id="um-generate-preview-panel" class="panel voucher-preview-panel resizable-preview-panel"><div class="panel-heading"><div><p class="eyebrow">LIVE PREVIEW</p><h2>Voucher card</h2><p>Preview updates from the selected print template and card settings.</p></div></div><div id="um-voucher-preview" class="voucher-canvas" aria-label="Voucher card preview"></div><button id="um-preview-resize-handle" class="preview-resize-handle" type="button" aria-label="تغيير حجم المعاينة" title="اسحب لتغيير حجم المعاينة"><span aria-hidden="true">↘</span></button></article>
+            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">CURRENT BATCH</p><h2 id="um-batch-title">Generated cards (0)</h2><p id="um-batch-summary">Generate cards to review, export, save as PDF, or import later.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>Card number</th><th>Password</th><th>Profile</th><th>Customer</th><th>Comment</th></tr></thead><tbody id="um-generated-table"><tr><td class="empty" colspan="5">No cards have been generated in this browser session.</td></tr></tbody></table></div>
+              <div id="um-batch-pagination" class="batch-pagination" hidden></div>
+              <div class="batch-actions"><button id="import-current-batch" class="button primary" type="button" disabled>Import to MikroTik</button><button id="open-current-library-batch" class="button secondary" type="button" disabled>Open saved batch</button><button id="export-um-txt" class="button secondary" type="button" disabled>حفظ ملف نصي</button><button id="export-um-csv" class="button secondary" type="button" disabled>حفظ ملف جدول</button><button id="export-um-script" class="button secondary" type="button" disabled>حفظ سكربت الاستيراد</button><button id="save-um-pdf" class="button secondary" type="button" disabled>حفظ ملف الطباعة</button></div>
+              <div id="um-import-status" class="import-status pending" role="status"><strong>Import status: waiting for a saved batch.</strong><span>Create and save a local batch first; no card is sent to MikroTik before you choose Import.</span></div>
+            </article>
+          </div>
+          <aside class="um-studio-side">
+            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">CARD GENERATION</p><h2>Generate numbers and passwords</h2><p id="um-catalog-status">Profiles and customers are stored locally after the first sync.</p></div><button class="small-button" type="button" data-action="sync-um-catalog">Sync profiles &amp; customers</button></div>
+              <form id="um-generate-form" class="form-grid compact">
+                <div class="form-grid compact full">
+                  <label class="field">Number of cards<input name="count" type="number" required min="1" max="2000" value="720"></label>
+                  <label class="field">Customer<select name="customer" id="um-generate-customer"><option value="admin">admin</option></select></label>
+                  <label class="field full">User Manager profile<select id="um-generate-template" name="template" required><option value="">Load profiles first</option></select></label>
+                </div>
+                <details class="disclosure-panel full">
+                  <summary><span>إعدادات البطاقة وكلمة المرور</span><small>خيارات متقدمة</small></summary>
+                  <div class="form-grid compact disclosure-body">
+                    <label class="field">Optional card prefix <small>letters/numbers, stays before a random secure suffix</small><input name="prefix" id="um-card-prefix" maxlength="12" placeholder="e.g. BRANCH"></label>
+                    <label class="field">Card type<select name="cardType" id="um-card-type"><option value="mixed">Mixed letters + numbers</option><option value="numbers" selected>Numbers only</option><option value="letters">Letters only</option></select></label>
+                    <label class="field">Total card length<input name="cardLength" id="um-card-length" type="number" min="8" max="24" value="8"></label>
+                    <label class="field">Password type<select name="passwordType" id="um-password-type"><option value="separate">Separate random password</option><option value="same" selected>Same as username</option><option value="empty">Empty password</option></select></label>
+                    <label id="um-password-length-field" class="field">Password length<input name="passwordLength" id="um-password-length" type="number" min="8" max="32"></label>
+                    <label class="field full">Comment <small>(optional)</small><input name="comment" maxlength="120" placeholder="Batch note stored when you import later"></label>
+                  </div>
+                </details>
+                <p class="form-hint full">Card numbers use the selected character type. Passwords can be empty, identical to the username, or separately random. Nothing is sent to MikroTik until you press Import.</p>
+              </form>
+            </article>
+            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PRINT OPTIONS</p><h2>Voucher output</h2></div></div>
+              <details class="disclosure-panel">
+                <summary><span>خيارات الطباعة والإخراج</span><small>PDF والحقول المطبوعة</small></summary>
+                <div class="form-grid compact disclosure-body" id="um-print-options">
+                  <label class="field full">Active print template<select id="um-active-print-template"><option value="">Default voucher layout</option></select></label>
+                  <label class="check-field"><input id="um-print-serial" type="checkbox"> Print serial number</label>
+                  <label class="field">Serial starts at<input id="um-print-serial-start" type="number" min="1"></label>
+                  <label class="check-field"><input id="um-print-date" type="checkbox"> Print date</label>
+                  <label class="check-field"><input id="um-print-custom" type="checkbox"> Print custom text</label>
+                  <label class="check-field"><input id="um-print-password" type="checkbox"> Print password</label>
+                  <label class="check-field"><input id="um-print-profile" type="checkbox"> Print profile</label>
+                  <p class="form-hint full">PDF rows, columns, spacing, and card borders are controlled by the selected print template. Password and profile choices apply only to the new batch you generate.</p>
+                </div>
+              </details>
+            </article>
+            <button class="button primary generate-after-options" form="um-generate-form" type="submit">Generate locally, save PDF &amp; script</button>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-um-library" aria-label="User Manager batch library">
+        <article class="panel"><div class="panel-heading"><div><p class="eyebrow">LOCAL BATCH LIBRARY</p><h2>Saved PDF and RouterOS scripts</h2><p>Every locally generated batch is retained here with its PDF and matching import script. Import only after you have reviewed the cards.</p></div><button id="refresh-um-library" class="small-button" type="button">Refresh library</button></div>
+          <div class="library-selection-bar"><span id="um-library-selection-status" class="table-summary">لم يتم تحديد أي ملف.</span><button id="delete-selected-library-batches" class="button danger" type="button" disabled>حذف الملفات المحددة</button></div>
+          <div class="table-wrap"><table><thead><tr><th><input id="select-all-library-batches" type="checkbox" aria-label="تحديد كل الملفات الظاهرة" disabled></th><th>Batch</th><th>Created</th><th>Cards</th><th>Profile / customer</th><th>PDF grid</th><th>Import status</th><th>Actions</th></tr></thead><tbody id="um-library-table"><tr><td class="empty" colspan="8">افتح «إنشاء كروت يوزرمنجر» لإنشاء دفعة محفوظة.</td></tr></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-um-templates" aria-label="Voucher print templates">
+        <div class="um-template-grid template-editor-grid">
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PRINT TEMPLATE</p><h2>Voucher layout editor</h2><p>Create the printable voucher design. User Manager profiles and customers are saved locally after the first sync.</p><p id="um-catalog-status-template">Profiles and customers have not been synced yet.</p></div><button class="small-button" type="button" data-action="sync-um-catalog">Sync profiles &amp; customers</button></div>
+            <form id="print-template-form" class="form-grid compact">
+              <input name="id" type="hidden">
+              <div class="form-grid compact full">
+                <label class="field">Layout name<input name="name" required maxlength="80" placeholder="500 card"></label>
+                <label class="field">Linked UM profile<select name="profile" id="print-template-profile"><option value="">No linked profile</option></select></label>
+                <label class="field full">Optional text<input name="customText" maxlength="160" placeholder="Network name or support number"></label>
+              </div>
+              <details class="disclosure-panel full">
+                <summary><span>الصورة وشبكة الطباعة</span><small>الخلفية وPDF</small></summary>
+                <div class="form-grid compact disclosure-body">
+                  <label class="field">Background color<input name="background" type="color" value="#ffffff"></label>
+                  <label class="field">Background image <small>PNG, JPEG, or WebP; max. 2 MB</small><input id="layout-background-image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                  <button id="clear-layout-background-image" class="small-button" type="button">Remove background image</button>
+                  <label class="field">Image size (%)<input id="layout-background-scale" type="number" min="10" max="400" value="100"></label>
+                  <label class="field">Image X position (%)<input id="layout-background-x" type="number" min="0" max="100" value="50"></label>
+                  <label class="field">Image Y position (%)<input id="layout-background-y" type="number" min="0" max="100" value="50"></label>
+                  <label class="field">Print columns<input id="layout-print-columns" type="number" min="1" max="6" value="4"></label>
+                  <label class="field">Print rows<input id="layout-print-rows" type="number" min="1" max="18" value="18"></label>
+                  <label class="field">Card spacing (mm)<input id="layout-card-spacing" type="number" min="0" max="20" step="0.5" value="1"></label>
+                  <label class="check-field">Print card border<input id="layout-show-border" type="checkbox" checked></label>
+                  <label class="field">Border thickness (px)<input id="layout-border-width" type="number" min="0" max="12" value="2"></label>
+                  <label class="field">Border color<input id="layout-border-color" type="color" value="#000000"></label>
+                </div>
+              </details>
+              <details class="disclosure-panel full">
+                <summary><span>موضع النص المتقدم</span><small>سحب ودقة الحقول</small></summary>
+                <div class="form-grid compact disclosure-body">
+                  <div class="layout-element-tabs full" id="layout-element-tabs"><button type="button" data-layout-element="cardNumber" class="active">Card number</button><button type="button" data-layout-element="password">Password</button><button type="button" data-layout-element="serial">Serial</button><button type="button" data-layout-element="date">Date</button><button type="button" data-layout-element="profile">Profile</button><button type="button" data-layout-element="customText">Optional text</button></div>
+                  <label class="field">X position<input id="layout-x" type="number" min="0" max="100" step="any" value="10"></label>
+                  <label class="field">Y position<input id="layout-y" type="number" min="0" max="100" step="any" value="25"></label>
+                  <label class="field">Font size<input id="layout-size" type="number" min="8" max="48" value="16"></label>
+                  <label class="field">Color<input id="layout-color" type="color" value="#111827"></label>
+                  <label class="field">Weight<select id="layout-weight"><option value="400">Regular</option><option value="500">Medium</option><option value="600" selected>Semibold</option><option value="700">Bold</option><option value="800">Extra bold</option></select></label>
+                  <label class="field">Alignment<select id="layout-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+                  <label class="field">Rotation<input id="layout-rotation" type="number" min="-180" max="180" value="0"></label>
+                </div>
+              </details>
+              <p class="form-hint full">Password and profile print choices are set in UM Generate under Voucher output, so every batch can use the same layout with different output fields.</p>
+              <button class="button primary full" type="submit">Save print template</button>
+            </form>
+          </article>
+          <article class="panel voucher-preview-panel"><div class="panel-heading"><div><p class="eyebrow">IMAGE VOUCHER PREVIEW</p><h2>Voucher on your image</h2><p>Upload a background image first. The preview draws only over that image; drag each visible value to position it.</p></div></div><div id="print-template-preview" class="voucher-canvas editor-canvas image-required-canvas" aria-label="Image voucher template preview"></div></article>
+        </div>
+        <article class="panel full-panel"><div class="panel-heading"><div><h2>Saved print templates</h2><p>Choose a layout in UM Generate to apply it automatically for the linked profile.</p></div></div><div id="print-template-list" class="saved-layout-list"></div></article>
+      </section>
+
+      <section class="page" id="page-um-sessions" aria-label="User Manager sessions">
+        <article class="panel"><div class="panel-heading"><div><h2>User Manager sessions</h2><p>RADIUS accounting sessions. The NAS must send accounting records for this table to contain data.</p></div></div>
+          <div class="table-view-controls" data-table-view="um-sessions">
+            <label class="table-search-primary">Search<input type="search" data-table-search placeholder="Username, NAS port…"></label>
+            <details class="table-view-disclosure"><summary>خيارات العرض المتقدمة</summary><div class="table-view-advanced">
+              <label>Filter by<select data-table-filter-field><option value="">All columns</option><option value="username">Username</option><option value="nasPortId">NAS port</option><option value="status">Status</option></select></label>
+              <label>Value<select data-table-filter-value disabled><option value="">All values</option></select></label>
+              <label>Group by<select data-table-group><option value="">No grouping</option><option value="nasPortId">NAS port</option><option value="status">Status</option></select></label>
+              <label>Sort by<select data-table-sort><option value="started">Started</option><option value="username">Username</option><option value="nasPortId">NAS port</option></select></label>
+              <button class="small-button" type="button" data-table-direction>Newest first</button><button class="small-button" type="button" data-table-clear>Clear view</button>
+            </div></details>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Username</th><th>Started</th><th>Ended</th><th>NAS port ID</th><th>Uptime</th><th>Traffic</th><th>Status</th></tr></thead><tbody id="um-session-table"></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-um-report" aria-label="User Manager report">
+        <article class="panel"><div class="panel-heading"><div><h2>User Manager report</h2><p>The page first loads the available User Manager report from MikroTik. Date selection then analyses the already loaded rows locally, without another router request.</p></div></div>
+          <form id="um-report-form" class="form-grid compact report-form">
+            <label class="field">From date <small>(optional)</small><input name="from" type="date"></label>
+            <label class="field">To date <small>(optional)</small><input name="to" type="date"></label>
+            <div class="report-actions"><button class="button primary" type="submit">Apply local date analysis</button><button id="reload-um-report" class="button secondary" type="button">Reload from MikroTik</button><button id="download-um-report" class="button secondary" type="button" disabled>Download CSV</button><button id="nas-report-button" class="button secondary" type="button" disabled>تقرير أجهزة البث</button></div>
+          </form>
+          <div class="report-metrics"><article><span>Total cards/users</span><strong id="um-report-count">0</strong><small id="um-report-count-detail">All loaded records</small></article><article><span>Total price</span><strong id="um-report-price">0.00</strong><small id="um-report-price-detail">Current report view</small></article></div>
+          <div class="table-view-controls" data-table-view="um-report">
+            <label class="table-search-primary">Search<input type="search" data-table-search placeholder="Username, profile, NAS…"></label>
+            <details class="table-view-disclosure"><summary>خيارات العرض المتقدمة</summary><div class="table-view-advanced">
+              <label>Filter by<select data-table-filter-field><option value="">All columns</option><option value="profile">Profile</option><option value="price">Price</option><option value="nasPortId">NAS port</option></select></label>
+              <label>Value<select data-table-filter-value disabled><option value="">All values</option></select></label>
+              <label>Group by<select data-table-group><option value="">No grouping</option><option value="profile">Profile</option><option value="price">Price</option><option value="nasPortId">NAS port</option></select></label>
+              <label>Sort by<select data-table-sort><option value="firstLoginDate">First login date</option><option value="username">Username</option><option value="price">Price</option><option value="profile">Profile</option></select></label>
+              <button class="small-button" type="button" data-table-direction>Newest first</button><button class="small-button" type="button" data-table-clear>Clear view</button>
+            </div></details>
+          </div>
+          <p id="um-report-summary" class="table-summary">حمّل التقارير المالية من MikroTik، ثم يمكنك تحليلها محلياً حسب التاريخ.</p>
+          <div class="table-wrap"><table><thead><tr><th>First login date</th><th>Username</th><th>Price</th><th>Profile</th><th>NAS port ID</th></tr></thead><tbody id="um-report-table"> <tr><td class="empty" colspan="5">حمّل التقارير المالية لعرض سجلات يوزرمنجر.</td></tr></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-um-old-cards" aria-label="Old User Manager cards">
+        <article class="panel"><div class="panel-heading"><div><h2>Old Cards</h2><p>List User Manager cards by creation date. Select one or several cards, then delete only the selected cards.</p></div></div>
+          <form id="old-cards-filter-form" class="report-form">
+            <div class="report-actions"><button class="button primary" type="submit">تحميل الكروت من MikroTik</button></div>
+          </form>
+          <div class="panel-heading"><p id="old-cards-summary" class="table-summary">حمّل الكروت لعرضها مرتبة من الأقدم إلى الأحدث.</p><button id="delete-selected-old-cards" class="button danger" type="button" disabled>Delete selected cards</button></div>
+          <div class="table-view-controls old-cards-profile-control" data-table-view="old-cards">
+            <label>ملف يوزرمنجر<select id="old-cards-profile-filter" data-old-cards-profile><option value="">كل الملفات</option></select></label>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th><input id="select-all-old-cards" type="checkbox" aria-label="Select all visible cards" disabled></th><th>Username</th><th>Creation date</th><th>Profile</th><th>Comment</th><th>Status</th></tr></thead><tbody id="old-cards-table"><tr><td class="empty" colspan="6">حمّل الكروت من MikroTik ثم اختر الكروت المراد حذفها.</td></tr></tbody></table></div>
+        </article>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="qr-dialog" class="dialog"><button id="close-dialog" class="dialog-close" aria-label="Close">×</button><div id="dialog-content"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/cloud-config.js"></script>
+  <script src="/cloud-auth.js"></script>
+  <script type="module" src="/app.js?v=15"></script>
+  <script src="/arabic-ui.js?v=15" defer></script>
+</body>
+</html>
