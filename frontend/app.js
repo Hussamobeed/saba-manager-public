@@ -609,10 +609,12 @@ function setAppUser(user) {
   if (label) label.textContent = user?.email || '';
 }
 
-function setAuthenticatedConnection(connection) {
+function setAuthenticatedConnection(connection, { routerConnected = true } = {}) {
   state.connection = connection;
-  const version = connection.router?.version || 'إصدار غير معروف';
-  const mode = connection.router?.userManagerMode === 'legacy-v6' ? 'User Manager v6' : connection.router?.userManagerMode === 'v7' ? 'User Manager v7' : 'User Manager';
+  const router = connection.router || {};
+  const version = router.version || connection.routerVersion || connection.router_version || (routerConnected ? 'إصدار غير معروف' : 'بانتظار الاتصال اليدوي');
+  const userManagerMode = router.userManagerMode || connection.userManagerMode || connection.user_manager_mode;
+  const mode = userManagerMode === 'legacy-v6' ? 'يوزرمنجر v6' : userManagerMode === 'v7' ? 'يوزرمنجر v7' : (routerConnected ? 'يوزرمنجر' : 'لم يتم الاتصال');
   $('#router-label').textContent = `${connection.name} · ${version} · ${mode}`;
 }
 
@@ -631,11 +633,25 @@ function showLogin() {
   showAuthScreen();
 }
 
-function showDeviceOnboarding() {
+function showDeviceOnboarding({ addAnother = false } = {}) {
   showAuthScreen({ device: true });
+  const addDevicePanel = $('#device-onboarding .device-choice');
+  const savedDevicePanel = $('#saved-device-area');
+  const form = $('#connect-form');
+  $('#connect-title').textContent = addAnother ? 'إضافة جهاز MikroTik آخر' : 'أضف جهاز MikroTik';
+  $('#connect-description').textContent = addAnother
+    ? 'أدخل بيانات الجهاز الإضافي. لن يتغير الجهاز الحالي إلا عندما تختار الاتصال بهذا الجهاز.'
+    : 'أضف جهازك الأول الآن. تبقى بيانات الاتصال داخل الخادم وتُشفَّر عند حفظها.';
+  if (addAnother) {
+    form.reset();
+    form.elements.port.value = '8728';
+    form.elements.remember.checked = true;
+  }
+  addDevicePanel.open = addAnother;
+  savedDevicePanel.open = false;
 }
 
-async function showApp(connection) {
+async function revealWorkspace(connection, { routerConnected = false, refreshSavedConnections = false } = {}) {
   if (window.innerWidth <= 980) {
     $('#app-view').classList.remove('sidebar-collapsed');
     closeMobileSidebar();
@@ -647,10 +663,24 @@ async function showApp(connection) {
   state.oldCards = [];
   state.oldCardSelection.clear();
   state.oldCardsRange = null;
-  setAuthenticatedConnection(connection);
+  setAuthenticatedConnection(connection, { routerConnected });
   $('#login-view').hidden = true;
   $('#app-view').hidden = false;
-  await Promise.all([loadSavedConnections(), openPage('dashboard')]);
+  if (refreshSavedConnections) await loadSavedConnections();
+  await openPage('dashboard');
+}
+
+async function showApp(connection) {
+  // This path runs only after an explicit router connection succeeds.
+  await revealWorkspace(connection, { routerConnected: true, refreshSavedConnections: true });
+}
+
+async function showSavedWorkspaceOrOnboarding() {
+  // GET /api/connections reads saved records from Supabase only; it never opens a RouterOS connection.
+  const connections = await loadSavedConnections();
+  if (!connections.length) return showDeviceOnboarding();
+  const preferred = connections.find((connection) => connection.id === state.connection?.id) || connections[0];
+  await revealWorkspace(preferred, { routerConnected: false });
 }
 
 async function loadSavedConnections() {
@@ -661,6 +691,7 @@ async function loadSavedConnections() {
     : '<option value="">No saved connections</option>';
   $('#connect-saved').disabled = !connections.length;
   $('#delete-saved-login').disabled = !connections.length;
+  if (state.connection?.id && connections.some((connection) => connection.id === state.connection.id)) select.value = state.connection.id;
   renderConnections(connections);
   return connections;
 }
@@ -1353,8 +1384,10 @@ $('#app-login-form').addEventListener('submit', async (event) => {
     await cloudReady();
     return window.sabaCloud.signIn(form.elements.email.value, form.elements.password.value);
   });
-  if (result) { setAppUser(result); form.reset(); showDeviceOnboarding(); }
+  if (result) { setAppUser(result); form.reset(); await showSavedWorkspaceOrOnboarding(); }
 });
+
+$('#open-add-router').addEventListener('click', () => showDeviceOnboarding({ addAnother: true }));
 
 $('#connect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1379,8 +1412,9 @@ $('#delete-saved-login').addEventListener('click', () => {
 });
 
 $('#disconnect-router-button').addEventListener('click', async () => {
-  try { await api('/api/auth/disconnect', { method: 'POST' }); window.sabaCloud.setRouterSessionToken(''); showDeviceOnboarding(); toast('تم فصل الجهاز. اختر جهازاً آخر للمتابعة.'); }
-  catch (error) { toast(error.message, true); }
+  await openPage('connections');
+  closeMobileSidebar();
+  toast('اختر جهازاً محفوظاً ثم اضغط اتصال، أو أضف جهازاً جديداً.');
 });
 
 $('#logout-button').addEventListener('click', async () => {
@@ -1419,7 +1453,13 @@ document.addEventListener('keydown', (event) => {
 $$('.nav-item').forEach((item) => item.addEventListener('click', closeMobileSidebar));
 $$('.nav-section').forEach((section) => section.addEventListener('toggle', () => keepSingleMobileNavSection(section)));
 
-$('#refresh-button').addEventListener('click', (event) => withBusy(event.currentTarget, () => openPage($('.nav-item.active').dataset.page, { fetchRouter: true })));
+$('#refresh-button').addEventListener('click', (event) => {
+  if (!window.sabaCloud.routerSessionToken()) {
+    toast('اتصل بجهاز MikroTik أولاً من صفحة أجهزة MikroTik، ثم حدّث البيانات يدوياً.', true);
+    return;
+  }
+  return withBusy(event.currentTarget, () => openPage($('.nav-item.active').dataset.page, { fetchRouter: true }));
+});
 $$('.nav-item').forEach((item) => item.addEventListener('click', () => openPage(item.dataset.page).catch((error) => toast(error.message, true))));
 
 $('#voucher-form').addEventListener('submit', async (event) => {
@@ -1839,11 +1879,12 @@ initialiseGeneratePreviewResizer();
 
 (async function initialize() {
   try {
+    await cloudReady();
+    const user = await window.sabaCloud.currentUser();
+    if (!user) return showLogin();
+    setAppUser(user);
     const status = await api('/api/auth/status');
-    if (status.setupRequired) return showAuthScreen({ setup: true });
-    if (!status.authenticated) return showLogin();
-    setAppUser(status.user);
     if (status.connection) return showApp(status.connection);
-    return showDeviceOnboarding();
+    return showSavedWorkspaceOrOnboarding();
   } catch (error) { showLogin(); toast(error.message, true); }
 }());
