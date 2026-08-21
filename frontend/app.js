@@ -1054,21 +1054,40 @@ function printCardMarkup(user, index, data) {
   return `<article class="card" style="background:${printEscape(layout.background || '#ffffff')};${backgroundImage}border:${layout.showBorder === false ? '0' : `${Number(layout.borderWidth) || 2}px solid ${printEscape(layout.borderColor || '#000000')}`}">${fields}</article>`;
 }
 
+function writePdfPreparingPage(popup) {
+  popup.document.open();
+  popup.document.write('<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>تجهيز ملف PDF</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f172a;color:#f8fafc;font-family:Cairo,Arial,sans-serif;text-align:center;padding:24px}main{max-width:360px}h1{font-size:20px;margin:0 0 10px}p{line-height:1.8;margin:0;color:#cbd5e1}</style></head><body><main><h1>جارٍ تجهيز ملف PDF</h1><p>سيُفتح خيار الحفظ أو الطباعة تلقائياً بعد تجهيز الكروت. لا تغلق هذه الصفحة.</p></main></body></html>');
+  popup.document.close();
+}
+
+function printDocumentHtml(data, columns, rows, gap) {
+  const cards = Array.from({ length: Math.ceil(data.users.length / (columns * rows)) }, (_, page) => `<section class="sheet">${data.users.slice(page * columns * rows, (page + 1) * columns * rows).map((user, index) => printCardMarkup(user, page * columns * rows + index, data)).join('')}</section>`).join('');
+  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${printEscape(data.batch?.name || 'SABA Manager')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&amp;display=swap"><style>@page{size:A4;margin:2mm}*{box-sizing:border-box}body{margin:0;font-family:Cairo,Arial,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},1fr);grid-template-rows:repeat(${rows},1fr);gap:${gap}mm;width:206mm;height:293mm;page-break-after:always}.card{position:relative;overflow:hidden;min-width:0;min-height:0;background-origin:border-box;background-clip:border-box}.card-field{position:absolute;white-space:nowrap;line-height:1.15}.mobile-print-help{margin:12px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;text-align:center;font-family:Cairo,Arial,sans-serif}.mobile-print-help h1{font-size:18px;margin:0 0 8px}.mobile-print-help p{margin:0 0 12px;line-height:1.7}.mobile-print-help button{border:0;border-radius:8px;background:#0f766e;color:#fff;padding:10px 14px;font:inherit;font-weight:700}@media print{.sheet:last-child{page-break-after:auto}.mobile-print-help{display:none!important}}</style></head><body><section class="mobile-print-help"><h1>ملف الكروت جاهز</h1><p>إذا لم تظهر شاشة الحفظ تلقائياً، اضغط الزر أدناه ثم اختر «حفظ كـ PDF» أو «طباعة».</p><button type="button" onclick="window.print()">حفظ PDF أو طباعة</button></section>${cards}<script>const openPrint=()=>setTimeout(()=>{try{window.focus();window.print()}catch(_error){}},350);const startWhenReady=()=>{if(document.fonts?.ready){document.fonts.ready.then(openPrint,openPrint)}else{openPrint()}};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',startWhenReady,{once:true})}else{startWhenReady()}<\/script></body></html>`;
+}
+
 async function saveCurrentBatchPdf(batchId = state.currentBatchId) {
   if (!batchId) return toast('أنشئ واحفظ دفعة محلية أولاً قبل حفظ ملف PDF.', true);
-  const popup = window.open('', '_blank', 'noopener');
-  if (!popup) return toast('اسمح للنوافذ المنبثقة في المتصفح لحفظ ملف PDF.', true);
+  // Keep an accessible same-origin tab open from the user gesture. Mobile browsers may return
+  // an unusable reference when `noopener` is used with an initially blank destination.
+  const popup = window.open('', 'saba-card-pdf');
+  if (!popup) return toast('اسمح بفتح نافذة حفظ PDF في المتصفح ثم أعد المحاولة.', true);
+  writePdfPreparingPage(popup);
   try {
     const data = await api(`/api/userman/library/${encodeURIComponent(batchId)}/print-data`);
+    if (popup.closed) throw new Error('أُغلقت صفحة حفظ PDF قبل أن يكتمل تجهيز الملف.');
     const layout = data.template || defaultLayoutDraft();
     const columns = Math.max(1, Math.min(6, Number(layout.printColumns) || 4));
     const rows = Math.max(1, Math.min(18, Number(layout.printRows) || 18));
     const gap = Math.max(0, Math.min(20, Number(layout.cardSpacing) || 0));
     popup.document.open();
-    popup.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${printEscape(data.batch?.name || 'SABA Manager')}</title><style>@page{size:A4;margin:2mm}*{box-sizing:border-box}body{margin:0;font-family:Cairo,Arial,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},1fr);grid-template-rows:repeat(${rows},1fr);gap:${gap}mm;width:206mm;height:293mm;page-break-after:always}.card{position:relative;overflow:hidden;min-width:0;min-height:0;background-origin:border-box;background-clip:border-box}.card-field{position:absolute;white-space:nowrap;line-height:1.15}@media print{.sheet:last-child{page-break-after:auto}}</style></head><body>${Array.from({ length: Math.ceil(data.users.length / (columns * rows)) }, (_, page) => `<section class="sheet">${data.users.slice(page * columns * rows, (page + 1) * columns * rows).map((user, index) => printCardMarkup(user, page * columns * rows + index, data)).join('')}</section>`).join('')}<script>window.onload=()=>setTimeout(()=>window.print(),150)<\/script></body></html>`);
+    popup.document.write(printDocumentHtml(data, columns, rows, gap));
     popup.document.close();
   } catch (error) {
-    popup.close();
+    if (!popup.closed) {
+      popup.document.open();
+      popup.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>تعذر تجهيز PDF</title></head><body style="font-family:Cairo,Arial,sans-serif;padding:24px"><h1>تعذر تجهيز ملف PDF</h1><p>${printEscape(error.message || 'حدث خطأ غير متوقع.')}</p></body></html>`);
+      popup.document.close();
+    }
     throw error;
   }
 }
