@@ -1056,6 +1056,16 @@ function pdfFileName(batch) {
   return `${safe}.pdf`;
 }
 
+function localSaveDate() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function mergedPdfFileName(batches) {
+  const profiles = batches.map((batch) => String(batch.profile || 'بدون بروفايل').trim().replace(/[\\/:*?"<>|]/g, '-')).filter(Boolean);
+  return `${profiles.join(' - ')} - ${localSaveDate()}.pdf`;
+}
+
 async function imageDataForPdf(source) {
   const value = String(source || '');
   if (!value) return '';
@@ -1172,7 +1182,8 @@ async function saveSelectedLibraryBatchesPdf() {
     const data = await api(`/api/userman/library/${encodeURIComponent(ids[index])}/print-data`);
     await appendBatchToPdf(pdf, data.batch, data.users, data.template || defaultLayoutDraft(), index > 0);
   }
-  pdf.save(`saba-merged-${ids.length}-files-${new Date().toISOString().slice(0, 10)}.pdf`);
+  const selectedBatches = state.libraryBatches.filter((batch) => state.librarySelection.has(batch.id));
+  pdf.save(mergedPdfFileName(selectedBatches));
 }
 
 function generateLocalUserManagerBatch(input) {
