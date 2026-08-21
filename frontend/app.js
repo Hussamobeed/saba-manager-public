@@ -1028,76 +1028,120 @@ function exportGeneratedScript() {
   downloadBlob('saba-manager-cards.rsc', 'text/plain', `${content.join('\r\n')}\r\n`);
 }
 
-function printEscape(value) {
-  return escapeHtml(value).replaceAll('`', '&#96;');
+function boundedPdfNumber(value, fallback, min, max) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
 }
 
-function printCardMarkup(user, index, data) {
-  const layout = data.template || defaultLayoutDraft();
-  const options = data.batch?.printOptions || {};
-  const values = {
+function pdfVoucherValues(batch, template, user, index) {
+  const options = batch.printOptions || {};
+  return {
     cardNumber: user.username || '',
     password: options.password === false ? '' : (user.password || ''),
-    profile: options.profile === false ? '' : (user.profile || data.batch?.profile || ''),
+    profile: options.profile === false ? '' : (user.profile || batch.profile || ''),
     serial: options.serial === false ? '' : String((Number(options.serialStart) || 1) + index),
     date: options.date === false ? '' : new Date().toISOString().slice(0, 10),
-    customText: options.custom ? (layout.customText || 'SABA Manager') : '',
+    customText: options.custom ? (template.customText || '') : '',
   };
-  const backgroundImage = layout.backgroundImage ? `background-image:url('${String(layout.backgroundImage).replaceAll("'", '%27')}');background-size:${Math.max(10, Math.min(400, Number(layout.backgroundScale) || 100))}% auto;background-position:${Number(layout.backgroundX) || 50}% ${Number(layout.backgroundY) || 50}%;background-repeat:no-repeat;` : '';
-  const fields = (layout.elements || DEFAULT_LAYOUT_ELEMENTS).map((element) => {
-    const field = values[element.key] || '';
-    if (element.visible === false || !field) return '';
-    const align = element.align || 'left';
-    const translate = align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0';
-    return `<span class="card-field" style="left:${Number(element.x) || 0}%;top:${Number(element.y) || 0}%;font-size:${printableFontSize(element.size)}px;color:${printEscape(element.color || '#111827')};font-weight:${printEscape(element.weight || '600')};text-align:${align};transform:translate(${translate},-50%) rotate(${Number(element.rotation) || 0}deg)">${printEscape(field)}</span>`;
-  }).join('');
-  return `<article class="card" style="background:${printEscape(layout.background || '#ffffff')};${backgroundImage}border:${layout.showBorder === false ? '0' : `${Number(layout.borderWidth) || 2}px solid ${printEscape(layout.borderColor || '#000000')}`}">${fields}</article>`;
 }
 
-function writePdfPreparingPage(popup) {
-  popup.document.open();
-  popup.document.write('<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>تجهيز ملف PDF</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f172a;color:#f8fafc;font-family:Cairo,Arial,sans-serif;text-align:center;padding:24px}main{max-width:360px}h1{font-size:20px;margin:0 0 10px}p{line-height:1.8;margin:0;color:#cbd5e1}</style></head><body><main><h1>جارٍ تجهيز ملف PDF</h1><p>سيُفتح خيار الحفظ أو الطباعة تلقائياً بعد تجهيز الكروت. لا تغلق هذه الصفحة.</p></main></body></html>');
-  popup.document.close();
+function pdfFileName(batch) {
+  const safe = String(batch.name || batch.profile || 'saba-cards').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'saba-cards';
+  return `${safe}.pdf`;
 }
 
-function printDocumentHtml(data, columns, rows, gap) {
-  const cards = Array.from({ length: Math.ceil(data.users.length / (columns * rows)) }, (_, page) => `<section class="sheet">${data.users.slice(page * columns * rows, (page + 1) * columns * rows).map((user, index) => printCardMarkup(user, page * columns * rows + index, data)).join('')}</section>`).join('');
-  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${printEscape(data.batch?.name || 'SABA Manager')}</title><style>@page{size:A4;margin:2mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Tahoma,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},1fr);grid-template-rows:repeat(${rows},1fr);gap:${gap}mm;width:206mm;height:293mm;page-break-after:always}.card{position:relative;overflow:hidden;min-width:0;min-height:0;background-origin:border-box;background-clip:border-box}.card-field{position:absolute;white-space:nowrap;line-height:1.15}.mobile-print-help{margin:12px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;text-align:center;font-family:Cairo,Arial,sans-serif}.mobile-print-help h1{font-size:18px;margin:0 0 8px}.mobile-print-help p{margin:0 0 12px;line-height:1.7}.mobile-print-help button{border:0;border-radius:8px;background:#0f766e;color:#fff;padding:10px 14px;font:inherit;font-weight:700}@media print{.sheet:last-child{page-break-after:auto}.mobile-print-help{display:none!important}}</style></head><body><section class="mobile-print-help"><h1>ملف الكروت جاهز</h1><p>إذا لم تظهر شاشة الحفظ تلقائياً، اضغط الزر أدناه ثم اختر «حفظ كـ PDF» أو «طباعة».</p><button type="button" onclick="window.print()">حفظ PDF أو طباعة</button></section>${cards}<script>const openPrint=()=>setTimeout(()=>{try{window.focus();window.print()}catch(_error){}},350);const startWhenReady=()=>{if(document.fonts?.ready){document.fonts.ready.then(openPrint,openPrint)}else{openPrint()}};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',startWhenReady,{once:true})}else{startWhenReady()}<\/script></body></html>`;
+async function imageDataForPdf(source) {
+  const value = String(source || '');
+  if (!value) return '';
+  if (value.startsWith('data:image/')) return value;
+  const response = await fetch(value);
+  if (!response.ok) throw new Error('تعذر قراءة صورة خلفية قالب الطباعة.');
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر تحويل صورة الخلفية لملف PDF.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(blob);
+  });
 }
 
-function clonePrintLayout(layout = defaultLayoutDraft()) {
-  return { ...layout, elements: (layout.elements || DEFAULT_LAYOUT_ELEMENTS).map((element) => ({ ...element })) };
+function imageFormatForPdf(dataUrl) {
+  const match = String(dataUrl).match(/^data:image\/(png|jpeg|jpg|webp)/i);
+  return match ? (match[1].toUpperCase() === 'JPG' ? 'JPEG' : match[1].toUpperCase()) : 'PNG';
 }
 
-function rememberCurrentBatchPrintData(batch, users) {
-  const activeLayout = getActivePrintTemplate() || defaultLayoutDraft();
+async function createBatchPdf(batch, users, template) {
+  const jsPDF = window.jspdf?.jsPDF;
+  if (!jsPDF) throw new Error('مكتبة إنشاء PDF لم تكتمل تحميلها. حدّث الصفحة ثم أعد المحاولة.');
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  const columns = Math.round(boundedPdfNumber(template.printColumns, 4, 1, 6));
+  const rows = Math.round(boundedPdfNumber(template.printRows, 18, 1, 18));
+  const gap = boundedPdfNumber(template.cardSpacing, 1, 0, 20);
+  const margin = 2;
+  const cardWidth = (210 - margin * 2 - gap * (columns - 1)) / columns;
+  const cardHeight = (297 - margin * 2 - gap * (rows - 1)) / rows;
+  const perPage = columns * rows;
+  let backgroundImage = '';
+  try { backgroundImage = await imageDataForPdf(template.backgroundImage); } catch { backgroundImage = ''; }
+  let imageProperties = null;
+  try { if (backgroundImage) imageProperties = pdf.getImageProperties(backgroundImage); } catch { backgroundImage = ''; }
+  const backgroundFormat = imageFormatForPdf(backgroundImage);
+  users.forEach((user, index) => {
+    if (index > 0 && index % perPage === 0) pdf.addPage();
+    const col = index % columns;
+    const row = Math.floor((index % perPage) / columns);
+    const x = margin + col * (cardWidth + gap);
+    const y = margin + row * (cardHeight + gap);
+    pdf.setFillColor(template.background || '#ffffff');
+    pdf.rect(x, y, cardWidth, cardHeight, 'F');
+    if (backgroundImage && imageProperties) {
+      const scale = boundedPdfNumber(template.backgroundScale, 100, 10, 400) / 100;
+      const imageWidth = cardWidth * scale;
+      const imageHeight = imageWidth * (imageProperties.height / imageProperties.width);
+      const imageX = x + (cardWidth - imageWidth) * boundedPdfNumber(template.backgroundX, 50, 0, 100) / 100;
+      const imageY = y + (cardHeight - imageHeight) * boundedPdfNumber(template.backgroundY, 50, 0, 100) / 100;
+      pdf.addImage(backgroundImage, backgroundFormat, imageX, imageY, imageWidth, imageHeight);
+    }
+    if (template.showBorder !== false) {
+      pdf.setDrawColor(template.borderColor || '#000000');
+      pdf.setLineWidth(Math.max(0.1, boundedPdfNumber(template.borderWidth, 2, 0, 12) * 0.265));
+      pdf.rect(x, y, cardWidth, cardHeight);
+    }
+    const values = pdfVoucherValues(batch, template, user, index);
+    (template.elements || DEFAULT_LAYOUT_ELEMENTS).forEach((element) => {
+      const value = values[element.key];
+      if (element.visible === false || !value) return;
+      const align = ['left', 'center', 'right'].includes(element.align) ? element.align : 'left';
+      const size = Math.max(0.1, Number(element.size) || 14);
+      const textX = x + cardWidth * boundedPdfNumber(element.x, 0, 0, 100) / 100;
+      const textY = y + cardHeight * boundedPdfNumber(element.y, 0, 0, 100) / 100 + size * 0.1;
+      pdf.setTextColor(element.color || '#111827');
+      pdf.setFont('helvetica', Number(element.weight) >= 700 ? 'bold' : 'normal');
+      pdf.setFontSize(size);
+      pdf.text(String(value), textX, textY, { align, angle: boundedPdfNumber(element.rotation, 0, -180, 180) });
+    });
+  });
+  return pdf;
+}
+
+function clonePdfTemplate(template = defaultLayoutDraft()) {
+  return { ...template, elements: (template.elements || DEFAULT_LAYOUT_ELEMENTS).map((element) => ({ ...element })) };
+}
+
+function rememberCurrentBatchPdfData(batch, users) {
+  const template = getActivePrintTemplate() || defaultLayoutDraft();
   state.currentBatchPrintData = {
-    batch: {
-      name: batch?.name || `SABA ${new Date().toISOString().slice(0, 10)}`,
-      profile: batch?.profile || users[0]?.profile || '',
-      printOptions: { ...(batch?.printOptions || currentPrintOptions()) },
-    },
-    users: users.map((user) => ({ username: user.username || '', password: user.password || '', profile: user.profile || batch?.profile || '' })),
-    template: clonePrintLayout(activeLayout),
+    batch: { ...batch, printOptions: { ...(batch.printOptions || currentPrintOptions()) } },
+    users: users.map((user) => ({ username: user.username || '', password: user.password || '', profile: user.profile || batch.profile || '' })),
+    template: clonePdfTemplate(template),
   };
 }
 
-function saveCurrentBatchPdf(batchId = state.currentBatchId) {
-  if (!batchId || batchId !== state.currentBatchId || !state.currentBatchPrintData) {
-    return toast('حفظ PDF محلياً متاح للدفعة المفتوحة حالياً فقط. أنشئ الدفعة أو افتحها في هذه الجلسة أولاً.', true);
-  }
-  // Open synchronously from the tap so mobile browsers do not show a blocked blank page.
-  const popup = window.open('', 'saba-card-pdf');
-  if (!popup) return toast('اسمح بفتح نافذة حفظ PDF في المتصفح ثم أعد المحاولة.', true);
-  writePdfPreparingPage(popup);
+async function saveCurrentBatchPdf() {
   const data = state.currentBatchPrintData;
-  const layout = data.template || defaultLayoutDraft();
-  const columns = Math.max(1, Math.min(6, Number(layout.printColumns) || 4));
-  const rows = Math.max(1, Math.min(18, Number(layout.printRows) || 18));
-  const gap = Math.max(0, Math.min(20, Number(layout.cardSpacing) || 0));
-  popup.document.open();
-  popup.document.write(printDocumentHtml(data, columns, rows, gap));
-  popup.document.close();
+  if (!data?.users?.length) return toast('أنشئ الكروت أولاً قبل حفظ ملف PDF.', true);
+  const pdf = await createBatchPdf(data.batch, data.users, data.template);
+  pdf.save(pdfFileName(data.batch));
 }
 
 function generateLocalUserManagerBatch(input) {
@@ -1139,7 +1183,7 @@ async function saveGeneratedBatchToLibrary(input, users) {
   });
   state.currentBatchId = saved.id;
   state.currentBatchStatus = saved;
-  rememberCurrentBatchPrintData(saved, users);
+  rememberCurrentBatchPdfData(saved, users);
   renderCurrentBatchImportStatus();
   return saved;
 }
@@ -1861,7 +1905,7 @@ document.addEventListener('click', async (event) => {
       const catalog = await withBusy(button, () => loadUserManagerCatalog({ sync: true }));
       if (catalog) toast(`Saved ${catalog.profiles.length} User Manager profile${catalog.profiles.length === 1 ? '' : 's'} and ${catalog.customers.length} customer${catalog.customers.length === 1 ? '' : 's'} locally.`);
     }
-    if (action === 'download-library-pdf') await saveCurrentBatchPdf(id);
+    if (action === 'download-library-pdf') await downloadCloudArtifact(id, 'pdf');
     if (action === 'download-library-script') await downloadCloudArtifact(id, 'script');
     if (action === 'import-library-batch') {
       const batch = state.libraryBatches.find((item) => item.id === id);
