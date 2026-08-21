@@ -1004,15 +1004,15 @@ function renderGeneratedCards() {
 
 function exportGeneratedTxt() {
   if (!state.generatedUsers.length) return toast('أنشئ كرتاً واحداً على الأقل أولاً.', true);
-  const content = state.generatedUsers.map((user, index) => `Card Number: ${user.username}\r\nPassword: ${user.password}\r\nProfile: ${user.profile}\r\nCustomer: ${user.customer || 'admin'}\r\nSerial: ${(currentPrintOptions().serialStart || 1) + index}\r\n`).join('\r\n');
-  downloadBlob('saba-manager-cards.txt', 'text/plain', content);
+  const content = state.generatedUsers.map((user) => [user.username || '', user.password || '', user.profile || ''].join('\t')).join('\r\n');
+  downloadBlob('saba-manager-cards.txt', 'text/plain;charset=utf-8', content);
 }
 
 function exportGeneratedCsv() {
   if (!state.generatedUsers.length) return toast('أنشئ كرتاً واحداً على الأقل أولاً.', true);
   const quote = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-  const rows = [['Card number', 'Password', 'Profile', 'Customer', 'Comment', 'Serial'], ...state.generatedUsers.map((user, index) => [user.username, user.password, user.profile, user.customer || 'admin', user.comment || '', (currentPrintOptions().serialStart || 1) + index])];
-  downloadBlob('saba-manager-cards.csv', 'text/csv;charset=utf-8', rows.map((row) => row.map(quote).join(',')).join('\r\n'));
+  const rows = [['اسم المستخدم', 'كلمة السر', 'اسم البروفايل'], ...state.generatedUsers.map((user) => [user.username || '', user.password || '', user.profile || ''])];
+  downloadBlob('saba-manager-cards.csv', 'text/csv;charset=utf-8', `\ufeff${rows.map((row) => row.map(quote).join(',')).join('\r\n')}`);
 }
 
 function exportGeneratedScript() {
