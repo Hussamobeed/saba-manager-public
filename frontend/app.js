@@ -413,8 +413,13 @@ function previewCardNumber() {
   return state.previewCard;
 }
 
-function voucherValue(key, user = {}) {
-  const options = currentPrintOptions();
+function printableFontSize(value, fallback = 14) {
+  const size = Number(value);
+  return Number.isFinite(size) && size >= 0 ? size : fallback;
+}
+
+function voucherValue(key, user = {}, { useBatchPrintOptions = true, layout = getVoucherLayout() } = {}) {
+  const options = useBatchPrintOptions ? currentPrintOptions() : { serial: true, serialStart: 1, date: true, custom: true, password: true, profile: true };
   const passwordType = $('#um-password-type')?.value || 'separate';
   const previewUsername = previewCardNumber();
   const previewPassword = passwordType === 'empty' ? '' : passwordType === 'same' ? previewUsername : state.previewPassword || (state.previewPassword = secureToken(Number($('#um-generate-form')?.elements.passwordLength?.value || 10)));
@@ -424,7 +429,7 @@ function voucherValue(key, user = {}) {
     profile: options.profile ? (user.profile || $('#um-generate-template')?.value || 'Profile') : '',
     serial: options.serial ? String((options.serialStart || 1) + (user.index || 0)) : '',
     date: options.date ? new Date().toISOString().slice(0, 10) : '',
-    customText: options.custom ? (getVoucherLayout().customText || 'SABA Manager') : '',
+    customText: options.custom ? (layout.customText || 'SABA Manager') : '',
   };
   return values[key] || '';
 }
@@ -453,13 +458,14 @@ function renderVoucherCanvas(target, layout = getVoucherLayout(), user = {}) {
   const previewWidth = Math.max(1, target.clientWidth || 640);
   const referenceWidth = Math.max(1, geometry.width * (96 / 25.4));
   const previewScale = previewWidth / referenceWidth;
+  const useBatchPrintOptions = target.id !== 'print-template-preview';
   const elements = (layout.elements || DEFAULT_LAYOUT_ELEMENTS).map((element) => {
-    const value = voucherValue(element.key, user);
-    if (!value) return '';
+    const value = voucherValue(element.key, user, { useBatchPrintOptions, layout });
+    if (element.visible === false || !value) return '';
     const alignment = element.align || 'left';
     const transform = `translate(${alignment === 'center' ? '-50%' : alignment === 'right' ? '-100%' : '0'}, -50%) rotate(${Number(element.rotation) || 0}deg)`;
     const draggable = target.id === 'print-template-preview' ? ` data-layout-key="${escapeHtml(element.key)}" title="Drag to move ${escapeHtml(element.key)}"` : '';
-    const size = Math.max(6, (Number(element.size) || 14) * previewScale);
+    const size = printableFontSize(element.size) * previewScale;
     return `<span class="voucher-text voucher-${escapeHtml(element.key)}"${draggable} style="left:${Number(element.x) || 0}%;top:${Number(element.y) || 0}%;font-size:${size}px;color:${escapeHtml(element.color || '#111827')};font-weight:${escapeHtml(element.weight || '600')};text-align:${alignment};transform:${transform}">${escapeHtml(value)}</span>`;
   }).join('');
   target.innerHTML = `${elements}${layout.backgroundImage ? '' : '<span class="voucher-mark">SABA</span>'}`;
@@ -1038,7 +1044,7 @@ function printCardMarkup(user, index, data) {
     if (element.visible === false || !field) return '';
     const align = element.align || 'left';
     const translate = align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0';
-    return `<span class="card-field" style="left:${Number(element.x) || 0}%;top:${Number(element.y) || 0}%;font-size:${Number(element.size) || 14}px;color:${printEscape(element.color || '#111827')};font-weight:${printEscape(element.weight || '600')};text-align:${align};transform:translate(${translate},-50%) rotate(${Number(element.rotation) || 0}deg)">${printEscape(field)}</span>`;
+    return `<span class="card-field" style="left:${Number(element.x) || 0}%;top:${Number(element.y) || 0}%;font-size:${printableFontSize(element.size)}px;color:${printEscape(element.color || '#111827')};font-weight:${printEscape(element.weight || '600')};text-align:${align};transform:translate(${translate},-50%) rotate(${Number(element.rotation) || 0}deg)">${printEscape(field)}</span>`;
   }).join('');
   return `<article class="card" style="background:${printEscape(layout.background || '#ffffff')};${backgroundImage}border:${layout.showBorder === false ? '0' : `${Number(layout.borderWidth) || 2}px solid ${printEscape(layout.borderColor || '#000000')}`}">${fields}</article>`;
 }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=17">
+  <link rel="stylesheet" href="/styles.css?v=18">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -198,7 +198,7 @@
                   <label class="check-field"><input id="um-print-custom" type="checkbox"> Print custom text</label>
                   <label class="check-field"><input id="um-print-password" type="checkbox"> Print password</label>
                   <label class="check-field"><input id="um-print-profile" type="checkbox"> Print profile</label>
-                  <p class="form-hint full">PDF rows, columns, spacing, and card borders are controlled by the selected print template. Password and profile choices apply only to the new batch you generate.</p>
+                  <p class="form-hint full">صفوف وأعمدة PDF والتباعد وإطار الكرت تأتي من قالب الطباعة المختار. خيارات الطباعة هنا تخص الدفعة وملف PDF فقط، ولا تؤثر على معاينة محرر القالب.</p>
                 </div>
               </details>
             </article>
@@ -247,14 +247,14 @@
                   <div class="layout-element-tabs full" id="layout-element-tabs"><button type="button" data-layout-element="cardNumber" class="active">Card number</button><button type="button" data-layout-element="password">Password</button><button type="button" data-layout-element="serial">Serial</button><button type="button" data-layout-element="date">Date</button><button type="button" data-layout-element="profile">Profile</button><button type="button" data-layout-element="customText">Optional text</button></div>
                   <label class="field">X position<input id="layout-x" type="number" min="0" max="100" step="any" value="10"></label>
                   <label class="field">Y position<input id="layout-y" type="number" min="0" max="100" step="any" value="25"></label>
-                  <label class="field">Font size<input id="layout-size" type="number" min="8" max="48" value="16"></label>
+                  <label class="field">Font size<input id="layout-size" type="number" min="0" step="any" value="16"></label>
                   <label class="field">Color<input id="layout-color" type="color" value="#111827"></label>
                   <label class="field">Weight<select id="layout-weight"><option value="400">Regular</option><option value="500">Medium</option><option value="600" selected>Semibold</option><option value="700">Bold</option><option value="800">Extra bold</option></select></label>
                   <label class="field">Alignment<select id="layout-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
                   <label class="field">Rotation<input id="layout-rotation" type="number" min="-180" max="180" value="0"></label>
                 </div>
               </details>
-              <p class="form-hint full">Password and profile print choices are set in UM Generate under Voucher output, so every batch can use the same layout with different output fields.</p>
+              <p class="form-hint full">معاينة محرر القالب تعرض جميع عناصر القالب كما هي. خيارات الطباعة في «إنشاء كروت يوزرمنجر» تخص الدفعة وملف PDF فقط ولا تخفي عناصر هذه المعاينة.</p>
               <button class="button primary full" type="submit">Save print template</button>
             </form>
           </article>
@@ -321,7 +321,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
-  <script type="module" src="/app.js?v=17"></script>
-  <script src="/arabic-ui.js?v=17" defer></script>
+  <script type="module" src="/app.js?v=18"></script>
+  <script src="/arabic-ui.js?v=18" defer></script>
 </body>
 </html>

@@ -165,8 +165,12 @@ function normalizeElements(input: unknown): unknown[] {
     const key = String(element.key || '').trim().slice(0, 32);
     if (!key) throw new ApiError('Each print element requires a key.');
     const bounded = (raw: unknown, min: number, max: number, fallback: number) => Math.max(min, Math.min(max, Number(raw) || fallback));
+    const nonNegative = (raw: unknown, fallback: number) => {
+      const numeric = Number(raw);
+      return Number.isFinite(numeric) && numeric >= 0 ? numeric : fallback;
+    };
     return {
-      key, x: bounded(element.x, 0, 100, 0), y: bounded(element.y, 0, 100, 0), size: bounded(element.size, 8, 48, 14),
+      key, x: bounded(element.x, 0, 100, 0), y: bounded(element.y, 0, 100, 0), size: nonNegative(element.size, 14),
       color: /^#[0-9a-f]{6}$/i.test(String(element.color || '')) ? String(element.color) : '#111827',
       weight: ['400', '500', '600', '700', '800'].includes(String(element.weight)) ? String(element.weight) : '600',
       align: ['left', 'center', 'right'].includes(String(element.align)) ? String(element.align) : 'left',
