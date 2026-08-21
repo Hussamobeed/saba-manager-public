@@ -946,6 +946,11 @@ function loadLayoutDraft(template) {
   renderLiveVoucherPreview();
 }
 
+function startNewPrintTemplate() {
+  loadLayoutDraft();
+  $('#print-template-form').elements.name.focus();
+}
+
 function importProgressText(batch) {
   const progress = batch?.importProgress || {};
   const totalUsers = Number(progress.totalUsers || batch?.count || 0);
@@ -1525,11 +1530,15 @@ $('#print-template-form').addEventListener('submit', async (event) => {
   const result = await withBusy(button, () => api(target, { method: draft.id ? 'PUT' : 'POST', body: JSON.stringify(payload) }));
   if (result) {
     state.activePrintTemplateId = result.id;
-    state.layoutDraft = { ...result, elements: result.elements.map((item) => ({ ...item })) };
     await loadPrintTemplates();
-    loadLayoutDraft(state.layoutDraft);
-    toast(`Print template ${result.name} saved locally.`);
+    startNewPrintTemplate();
+    toast(`تم حفظ قالب الطباعة «${result.name}». المحرر جاهز الآن لإنشاء قالب جديد مستقل.`);
   }
+});
+
+$('#new-print-template').addEventListener('click', () => {
+  startNewPrintTemplate();
+  toast('المحرر جاهز لقالب طباعة جديد. لن يتغير أي قالب محفوظ إلا عند اختيار «تعديل».');
 });
 
 $('#um-generate-template').addEventListener('change', (event) => {

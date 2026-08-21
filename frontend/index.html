@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=18">
+  <link rel="stylesheet" href="/styles.css?v=19">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -216,7 +216,7 @@
 
       <section class="page" id="page-um-templates" aria-label="Voucher print templates">
         <div class="um-template-grid template-editor-grid">
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PRINT TEMPLATE</p><h2>Voucher layout editor</h2><p>Create the printable voucher design. User Manager profiles and customers are saved locally after the first sync.</p><p id="um-catalog-status-template">Profiles and customers have not been synced yet.</p></div><button class="small-button" type="button" data-action="sync-um-catalog">Sync profiles &amp; customers</button></div>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PRINT TEMPLATE</p><h2>Voucher layout editor</h2><p>Create the printable voucher design. User Manager profiles and customers are saved locally after the first sync.</p><p id="um-catalog-status-template">Profiles and customers have not been synced yet.</p></div><div class="table-actions"><button id="new-print-template" class="small-button" type="button">قالب جديد</button><button class="small-button" type="button" data-action="sync-um-catalog">Sync profiles &amp; customers</button></div></div>
             <form id="print-template-form" class="form-grid compact">
               <input name="id" type="hidden">
               <div class="form-grid compact full">
@@ -321,7 +321,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
-  <script type="module" src="/app.js?v=18"></script>
-  <script src="/arabic-ui.js?v=18" defer></script>
+  <script type="module" src="/app.js?v=19"></script>
+  <script src="/arabic-ui.js?v=19" defer></script>
 </body>
 </html>
