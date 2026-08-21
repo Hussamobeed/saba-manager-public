@@ -1,4 +1,4 @@
-const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
+const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
 
 function umGenerateSettingsKey() {
@@ -1062,34 +1062,42 @@ function writePdfPreparingPage(popup) {
 
 function printDocumentHtml(data, columns, rows, gap) {
   const cards = Array.from({ length: Math.ceil(data.users.length / (columns * rows)) }, (_, page) => `<section class="sheet">${data.users.slice(page * columns * rows, (page + 1) * columns * rows).map((user, index) => printCardMarkup(user, page * columns * rows + index, data)).join('')}</section>`).join('');
-  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${printEscape(data.batch?.name || 'SABA Manager')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&amp;display=swap"><style>@page{size:A4;margin:2mm}*{box-sizing:border-box}body{margin:0;font-family:Cairo,Arial,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},1fr);grid-template-rows:repeat(${rows},1fr);gap:${gap}mm;width:206mm;height:293mm;page-break-after:always}.card{position:relative;overflow:hidden;min-width:0;min-height:0;background-origin:border-box;background-clip:border-box}.card-field{position:absolute;white-space:nowrap;line-height:1.15}.mobile-print-help{margin:12px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;text-align:center;font-family:Cairo,Arial,sans-serif}.mobile-print-help h1{font-size:18px;margin:0 0 8px}.mobile-print-help p{margin:0 0 12px;line-height:1.7}.mobile-print-help button{border:0;border-radius:8px;background:#0f766e;color:#fff;padding:10px 14px;font:inherit;font-weight:700}@media print{.sheet:last-child{page-break-after:auto}.mobile-print-help{display:none!important}}</style></head><body><section class="mobile-print-help"><h1>ملف الكروت جاهز</h1><p>إذا لم تظهر شاشة الحفظ تلقائياً، اضغط الزر أدناه ثم اختر «حفظ كـ PDF» أو «طباعة».</p><button type="button" onclick="window.print()">حفظ PDF أو طباعة</button></section>${cards}<script>const openPrint=()=>setTimeout(()=>{try{window.focus();window.print()}catch(_error){}},350);const startWhenReady=()=>{if(document.fonts?.ready){document.fonts.ready.then(openPrint,openPrint)}else{openPrint()}};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',startWhenReady,{once:true})}else{startWhenReady()}<\/script></body></html>`;
+  return `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${printEscape(data.batch?.name || 'SABA Manager')}</title><style>@page{size:A4;margin:2mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Tahoma,sans-serif}.sheet{display:grid;grid-template-columns:repeat(${columns},1fr);grid-template-rows:repeat(${rows},1fr);gap:${gap}mm;width:206mm;height:293mm;page-break-after:always}.card{position:relative;overflow:hidden;min-width:0;min-height:0;background-origin:border-box;background-clip:border-box}.card-field{position:absolute;white-space:nowrap;line-height:1.15}.mobile-print-help{margin:12px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;text-align:center;font-family:Cairo,Arial,sans-serif}.mobile-print-help h1{font-size:18px;margin:0 0 8px}.mobile-print-help p{margin:0 0 12px;line-height:1.7}.mobile-print-help button{border:0;border-radius:8px;background:#0f766e;color:#fff;padding:10px 14px;font:inherit;font-weight:700}@media print{.sheet:last-child{page-break-after:auto}.mobile-print-help{display:none!important}}</style></head><body><section class="mobile-print-help"><h1>ملف الكروت جاهز</h1><p>إذا لم تظهر شاشة الحفظ تلقائياً، اضغط الزر أدناه ثم اختر «حفظ كـ PDF» أو «طباعة».</p><button type="button" onclick="window.print()">حفظ PDF أو طباعة</button></section>${cards}<script>const openPrint=()=>setTimeout(()=>{try{window.focus();window.print()}catch(_error){}},350);const startWhenReady=()=>{if(document.fonts?.ready){document.fonts.ready.then(openPrint,openPrint)}else{openPrint()}};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',startWhenReady,{once:true})}else{startWhenReady()}<\/script></body></html>`;
 }
 
-async function saveCurrentBatchPdf(batchId = state.currentBatchId) {
-  if (!batchId) return toast('أنشئ واحفظ دفعة محلية أولاً قبل حفظ ملف PDF.', true);
-  // Keep an accessible same-origin tab open from the user gesture. Mobile browsers may return
-  // an unusable reference when `noopener` is used with an initially blank destination.
+function clonePrintLayout(layout = defaultLayoutDraft()) {
+  return { ...layout, elements: (layout.elements || DEFAULT_LAYOUT_ELEMENTS).map((element) => ({ ...element })) };
+}
+
+function rememberCurrentBatchPrintData(batch, users) {
+  const activeLayout = getActivePrintTemplate() || defaultLayoutDraft();
+  state.currentBatchPrintData = {
+    batch: {
+      name: batch?.name || `SABA ${new Date().toISOString().slice(0, 10)}`,
+      profile: batch?.profile || users[0]?.profile || '',
+      printOptions: { ...(batch?.printOptions || currentPrintOptions()) },
+    },
+    users: users.map((user) => ({ username: user.username || '', password: user.password || '', profile: user.profile || batch?.profile || '' })),
+    template: clonePrintLayout(activeLayout),
+  };
+}
+
+function saveCurrentBatchPdf(batchId = state.currentBatchId) {
+  if (!batchId || batchId !== state.currentBatchId || !state.currentBatchPrintData) {
+    return toast('حفظ PDF محلياً متاح للدفعة المفتوحة حالياً فقط. أنشئ الدفعة أو افتحها في هذه الجلسة أولاً.', true);
+  }
+  // Open synchronously from the tap so mobile browsers do not show a blocked blank page.
   const popup = window.open('', 'saba-card-pdf');
   if (!popup) return toast('اسمح بفتح نافذة حفظ PDF في المتصفح ثم أعد المحاولة.', true);
   writePdfPreparingPage(popup);
-  try {
-    const data = await api(`/api/userman/library/${encodeURIComponent(batchId)}/print-data`);
-    if (popup.closed) throw new Error('أُغلقت صفحة حفظ PDF قبل أن يكتمل تجهيز الملف.');
-    const layout = data.template || defaultLayoutDraft();
-    const columns = Math.max(1, Math.min(6, Number(layout.printColumns) || 4));
-    const rows = Math.max(1, Math.min(18, Number(layout.printRows) || 18));
-    const gap = Math.max(0, Math.min(20, Number(layout.cardSpacing) || 0));
-    popup.document.open();
-    popup.document.write(printDocumentHtml(data, columns, rows, gap));
-    popup.document.close();
-  } catch (error) {
-    if (!popup.closed) {
-      popup.document.open();
-      popup.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>تعذر تجهيز PDF</title></head><body style="font-family:Cairo,Arial,sans-serif;padding:24px"><h1>تعذر تجهيز ملف PDF</h1><p>${printEscape(error.message || 'حدث خطأ غير متوقع.')}</p></body></html>`);
-      popup.document.close();
-    }
-    throw error;
-  }
+  const data = state.currentBatchPrintData;
+  const layout = data.template || defaultLayoutDraft();
+  const columns = Math.max(1, Math.min(6, Number(layout.printColumns) || 4));
+  const rows = Math.max(1, Math.min(18, Number(layout.printRows) || 18));
+  const gap = Math.max(0, Math.min(20, Number(layout.cardSpacing) || 0));
+  popup.document.open();
+  popup.document.write(printDocumentHtml(data, columns, rows, gap));
+  popup.document.close();
 }
 
 function generateLocalUserManagerBatch(input) {
@@ -1131,6 +1139,7 @@ async function saveGeneratedBatchToLibrary(input, users) {
   });
   state.currentBatchId = saved.id;
   state.currentBatchStatus = saved;
+  rememberCurrentBatchPrintData(saved, users);
   renderCurrentBatchImportStatus();
   return saved;
 }
