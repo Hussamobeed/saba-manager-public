@@ -4,8 +4,10 @@ import QRCode from 'npm:qrcode@1.5.4';
 import { decryptSecret, encryptSecret, randomToken, sha256Hex } from './crypto.ts';
 import { RouterOSService, RouterServiceError } from './routerosService.ts';
 
+// The frontend is intentionally deployed as a static site and may move between approved hosts.
+// Authentication remains enforced by currentUser() on every protected route; CORS only permits browsers to send those authenticated requests.
 const corsHeaders = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-saba-router-session',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Expose-Headers': 'content-disposition, content-type',
