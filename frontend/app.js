@@ -1076,10 +1076,13 @@ function imageFormatForPdf(dataUrl) {
   return match ? (match[1].toUpperCase() === 'JPG' ? 'JPEG' : match[1].toUpperCase()) : 'PNG';
 }
 
-async function createBatchPdf(batch, users, template) {
+function createPdfDocument() {
   const jsPDF = window.jspdf?.jsPDF;
   if (!jsPDF) throw new Error('مكتبة إنشاء PDF لم تكتمل تحميلها. حدّث الصفحة ثم أعد المحاولة.');
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  return new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+}
+
+async function appendBatchToPdf(pdf, batch, users, template, startOnNewPage = false) {
   const columns = Math.round(boundedPdfNumber(template.printColumns, 4, 1, 6));
   const rows = Math.round(boundedPdfNumber(template.printRows, 18, 1, 18));
   const gap = boundedPdfNumber(template.cardSpacing, 1, 0, 20);
@@ -1093,7 +1096,7 @@ async function createBatchPdf(batch, users, template) {
   try { if (backgroundImage) imageProperties = pdf.getImageProperties(backgroundImage); } catch { backgroundImage = ''; }
   const backgroundFormat = imageFormatForPdf(backgroundImage);
   users.forEach((user, index) => {
-    if (index > 0 && index % perPage === 0) pdf.addPage();
+    if ((startOnNewPage && index === 0) || (index > 0 && index % perPage === 0)) pdf.addPage();
     const col = index % columns;
     const row = Math.floor((index % perPage) / columns);
     const x = margin + col * (cardWidth + gap);
@@ -1127,6 +1130,11 @@ async function createBatchPdf(batch, users, template) {
       pdf.text(String(value), textX, textY, { align, angle: boundedPdfNumber(element.rotation, 0, -180, 180) });
     });
   });
+}
+
+async function createBatchPdf(batch, users, template) {
+  const pdf = createPdfDocument();
+  await appendBatchToPdf(pdf, batch, users, template);
   return pdf;
 }
 
@@ -1154,6 +1162,17 @@ async function saveLibraryBatchPdf(batchId) {
   const data = await api(`/api/userman/library/${encodeURIComponent(batchId)}/print-data`);
   const pdf = await createBatchPdf(data.batch, data.users, data.template || defaultLayoutDraft());
   pdf.save(pdfFileName(data.batch));
+}
+
+async function saveSelectedLibraryBatchesPdf() {
+  const ids = state.libraryBatches.filter((batch) => state.librarySelection.has(batch.id)).map((batch) => batch.id);
+  if (ids.length < 2) return toast('حدد ملفين أو أكثر لحفظ ملف PDF مدموج.', true);
+  const pdf = createPdfDocument();
+  for (let index = 0; index < ids.length; index += 1) {
+    const data = await api(`/api/userman/library/${encodeURIComponent(ids[index])}/print-data`);
+    await appendBatchToPdf(pdf, data.batch, data.users, data.template || defaultLayoutDraft(), index > 0);
+  }
+  pdf.save(`saba-merged-${ids.length}-files-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 function generateLocalUserManagerBatch(input) {
@@ -1214,8 +1233,10 @@ function updateLibrarySelectionControls() {
   const all = state.libraryBatches.length > 0 && selected === state.libraryBatches.length;
   const selectAll = $('#select-all-library-batches');
   const deleteButton = $('#delete-selected-library-batches');
+  const mergePdfButton = $('#download-selected-library-pdf');
   if (selectAll) { selectAll.disabled = !state.libraryBatches.length; selectAll.checked = all; selectAll.indeterminate = selected > 0 && !all; }
   if (deleteButton) deleteButton.disabled = selected === 0;
+  if (mergePdfButton) mergePdfButton.disabled = selected < 2;
   const status = $('#um-library-selection-status');
   if (status) status.textContent = selected ? `تم تحديد ${selected} ملف${selected === 1 ? '' : 'ات'}.` : 'لم يتم تحديد أي ملف.';
 }
@@ -1760,6 +1781,16 @@ $('#import-current-batch').addEventListener('click', async (event) => {
 });
 $('#open-current-library-batch').addEventListener('click', async () => { await openPage('um-library'); });
 $('#refresh-um-library').addEventListener('click', (event) => withBusy(event.currentTarget, loadUserManagerLibrary));
+$('#download-selected-library-pdf').addEventListener('click', async (event) => {
+  const count = state.librarySelection.size;
+  if (count < 2) return toast('حدد ملفين أو أكثر لحفظ ملف PDF مدموج.', true);
+  try {
+    await withBusy(event.currentTarget, saveSelectedLibraryBatchesPdf);
+    toast(`تم حفظ ${count} ملفات في ملف PDF واحد.`);
+  } catch (error) {
+    toast(error.message || 'تعذر تجهيز ملف PDF المدموج.', true);
+  }
+});
 
 $('#delete-selected-library-batches').addEventListener('click', async (event) => {
   const ids = [...state.librarySelection];
