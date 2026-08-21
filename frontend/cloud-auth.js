@@ -36,7 +36,11 @@
       return data.user;
     },
     async signUp(email, password) {
-      const { data, error } = await cloud.client.auth.signUp({ email, password });
+      const { data, error } = await cloud.client.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: `${window.location.origin}/` },
+      });
       if (error) throw error;
       // Supabase intentionally returns an obfuscated user for a confirmed existing email.
       // Treat it as a generic failure in the UI so account existence is never disclosed.

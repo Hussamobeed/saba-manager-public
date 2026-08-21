@@ -1477,8 +1477,15 @@ function showUserManagerBatch(users) {
   $('#qr-dialog').showModal();
 }
 
-$('#open-signup').addEventListener('click', () => showAuthScreen({ setup: true }));
-$('#back-to-login').addEventListener('click', showLogin);
+function clearSignupConfirmation() {
+  const notice = $('#signup-confirmation');
+  if (!notice) return;
+  notice.textContent = '';
+  notice.hidden = true;
+}
+
+$('#open-signup').addEventListener('click', () => { clearSignupConfirmation(); showAuthScreen({ setup: true }); });
+$('#back-to-login').addEventListener('click', () => { clearSignupConfirmation(); showLogin(); });
 
 function readSignupCredentials(form) {
   const email = String(form.elements.email.value || '').trim();
@@ -1507,8 +1514,13 @@ $('#app-setup-form').addEventListener('submit', async (event) => {
     toast('تعذر إنشاء الحساب بهذه البيانات. إن كان لديك حساب، استخدم تسجيل الدخول أو بريداً إلكترونياً آخر.', true);
     return;
   }
-  if (result.requiresEmailConfirmation) { form.reset(); toast('تم إرسال رسالة تحقق إلى بريدك الإلكتروني. افتحها ثم سجّل الدخول.'); showLogin(); }
-  else { setAppUser(result.user); form.reset(); showDeviceOnboarding(); }
+  if (result.requiresEmailConfirmation) {
+    form.reset();
+    const notice = $('#signup-confirmation');
+    notice.textContent = `تم إنشاء الحساب. افتح رسالة التحقق المرسلة إلى ${credentials.email}، ثم اضغط رابط التأكيد للعودة إلى SABA وتسجيل الدخول.`;
+    notice.hidden = false;
+    toast('تم إرسال رسالة تحقق إلى بريدك الإلكتروني.');
+  } else { setAppUser(result.user); form.reset(); showDeviceOnboarding(); }
 });
 
 $('#app-login-form').addEventListener('submit', async (event) => {

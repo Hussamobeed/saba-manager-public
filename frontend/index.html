@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=27">
+  <link rel="stylesheet" href="/styles.css?v=29">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -30,6 +30,7 @@
 
       <div id="auth-setup-screen" hidden>
         <div class="card-heading"><p class="eyebrow">حساب جديد</p><h2>إنشاء حساب</h2><p>استخدم بريداً إلكترونياً حقيقياً وكلمة مرور فقط. عند تفعيل تأكيد البريد في Supabase ستصلك رسالة التحقق قبل تسجيل الدخول.</p></div>
+        <p id="signup-confirmation" class="form-note success" role="status" aria-live="polite" hidden></p>
         <form id="app-setup-form" class="form-grid compact" novalidate>
           <label class="field full">البريد الإلكتروني<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="admin@example.com"></label>
           <label class="field full">كلمة المرور <small>12 حرفاً على الأقل</small><input name="password" type="password" required maxlength="256" autocomplete="new-password" placeholder="••••••••••••"></label>
@@ -322,7 +323,7 @@
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
   <script src="/vendor/jspdf.umd.min.js?v=2.5.1"></script>
-  <script type="module" src="/app.js?v=27"></script>
-  <script src="/arabic-ui.js?v=27" defer></script>
+  <script type="module" src="/app.js?v=29"></script>
+  <script src="/arabic-ui.js?v=29" defer></script>
 </body>
 </html>
