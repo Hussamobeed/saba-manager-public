@@ -1033,6 +1033,12 @@ function boundedPdfNumber(value, fallback, min, max) {
   return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
 }
 
+function cssPixelsToPdfPoints(value, fallback = 14) {
+  const cssPixels = Number(value);
+  const safePixels = Number.isFinite(cssPixels) && cssPixels >= 0 ? cssPixels : fallback;
+  return Math.max(0.01, safePixels * 72 / 96);
+}
+
 function pdfVoucherValues(batch, template, user, index) {
   const options = batch.printOptions || {};
   return {
@@ -1112,9 +1118,9 @@ async function createBatchPdf(batch, users, template) {
       const value = values[element.key];
       if (element.visible === false || !value) return;
       const align = ['left', 'center', 'right'].includes(element.align) ? element.align : 'left';
-      const size = Math.max(0.1, Number(element.size) || 14);
+      const size = cssPixelsToPdfPoints(element.size);
       const textX = x + cardWidth * boundedPdfNumber(element.x, 0, 0, 100) / 100;
-      const textY = y + cardHeight * boundedPdfNumber(element.y, 0, 0, 100) / 100 + size * 0.1;
+      const textY = y + cardHeight * boundedPdfNumber(element.y, 0, 0, 100) / 100 + size * 0.3528 * 0.36;
       pdf.setTextColor(element.color || '#111827');
       pdf.setFont('helvetica', Number(element.weight) >= 700 ? 'bold' : 'normal');
       pdf.setFontSize(size);
@@ -1141,6 +1147,12 @@ async function saveCurrentBatchPdf() {
   const data = state.currentBatchPrintData;
   if (!data?.users?.length) return toast('أنشئ الكروت أولاً قبل حفظ ملف PDF.', true);
   const pdf = await createBatchPdf(data.batch, data.users, data.template);
+  pdf.save(pdfFileName(data.batch));
+}
+
+async function saveLibraryBatchPdf(batchId) {
+  const data = await api(`/api/userman/library/${encodeURIComponent(batchId)}/print-data`);
+  const pdf = await createBatchPdf(data.batch, data.users, data.template || defaultLayoutDraft());
   pdf.save(pdfFileName(data.batch));
 }
 
@@ -1905,7 +1917,7 @@ document.addEventListener('click', async (event) => {
       const catalog = await withBusy(button, () => loadUserManagerCatalog({ sync: true }));
       if (catalog) toast(`Saved ${catalog.profiles.length} User Manager profile${catalog.profiles.length === 1 ? '' : 's'} and ${catalog.customers.length} customer${catalog.customers.length === 1 ? '' : 's'} locally.`);
     }
-    if (action === 'download-library-pdf') await downloadCloudArtifact(id, 'pdf');
+    if (action === 'download-library-pdf') await saveLibraryBatchPdf(id);
     if (action === 'download-library-script') await downloadCloudArtifact(id, 'script');
     if (action === 'import-library-batch') {
       const batch = state.libraryBatches.find((item) => item.id === id);
