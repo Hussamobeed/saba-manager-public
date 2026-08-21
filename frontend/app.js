@@ -478,10 +478,14 @@ function renderLiveVoucherPreview() {
 
 function downloadBlob(filename, type, content) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([content], { type }));
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  link.href = url;
   link.download = filename;
+  link.style.display = 'none';
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(link.href);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function readLayoutBackgroundImage(file) {
@@ -1056,6 +1060,10 @@ function pdfFileName(batch) {
   return `${safe}.pdf`;
 }
 
+function downloadPdfFile(pdf, filename) {
+  downloadBlob(filename, 'application/pdf', pdf.output('blob'));
+}
+
 function localSaveDate() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -1165,13 +1173,13 @@ async function saveCurrentBatchPdf() {
   const data = state.currentBatchPrintData;
   if (!data?.users?.length) return toast('أنشئ الكروت أولاً قبل حفظ ملف PDF.', true);
   const pdf = await createBatchPdf(data.batch, data.users, data.template);
-  pdf.save(pdfFileName(data.batch));
+  downloadPdfFile(pdf, pdfFileName(data.batch));
 }
 
 async function saveLibraryBatchPdf(batchId) {
   const data = await api(`/api/userman/library/${encodeURIComponent(batchId)}/print-data`);
   const pdf = await createBatchPdf(data.batch, data.users, data.template || defaultLayoutDraft());
-  pdf.save(pdfFileName(data.batch));
+  downloadPdfFile(pdf, pdfFileName(data.batch));
 }
 
 async function saveSelectedLibraryBatchesPdf() {
@@ -1183,7 +1191,7 @@ async function saveSelectedLibraryBatchesPdf() {
     await appendBatchToPdf(pdf, data.batch, data.users, data.template || defaultLayoutDraft(), index > 0);
   }
   const selectedBatches = state.libraryBatches.filter((batch) => state.librarySelection.has(batch.id));
-  pdf.save(mergedPdfFileName(selectedBatches));
+  downloadPdfFile(pdf, mergedPdfFileName(selectedBatches));
 }
 
 function generateLocalUserManagerBatch(input) {
