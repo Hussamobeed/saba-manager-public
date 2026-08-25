@@ -396,8 +396,15 @@ function routerScript(batch: Record<string, unknown>, users: Array<{ username: s
   return `${lines.join('\n')}\n`;
 }
 
+function scriptArtifactPath(user: User, batch: Record<string, unknown>) {
+  // Storage keys must not depend on a user-facing batch name: Arabic text, slashes, and encoded characters can be rejected by Storage.
+  const batchId = String(batch.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(batchId)) throw new ApiError('تعذر تجهيز مسار آمن لملف سكربت الاستيراد.', 500);
+  return `${user.id}/batches/${batchId}/import.rsc`;
+}
+
 async function persistScript(user: User, batch: Record<string, unknown>, users: Array<{ username: string; password: string }>) {
-  const path = `${user.id}/batches/${batch.id}/${encodeURIComponent(String(batch.name || 'batch'))}.rsc`;
+  const path = scriptArtifactPath(user, batch);
   const { error } = await serviceClient().storage.from('saba-artifacts').upload(path, new TextEncoder().encode(routerScript(batch, users)), { contentType: 'text/plain', upsert: true });
   if (error) throw new ApiError(`Unable to save import script: ${error.message}`, 500);
   return path;
@@ -628,8 +635,13 @@ async function handle(request: Request): Promise<Response> {
   }
   const artifact = match(route, /^userman\/library\/([0-9a-f-]{36})\/artifact\/(pdf|script)$/i);
   if (request.method === 'GET' && artifact) {
-    const { row } = await batchWithUsers(user, artifact[1]);
+    const { row, users } = await batchWithUsers(user, artifact[1]);
     if (String(row.router_key) !== routerKey) throw new ApiError('Saved batch was not found for this router.', 404);
+    if (artifact[2] === 'script' && !row.script_path) {
+      const scriptPath = await persistScript(user, row, users);
+      row.script_path = scriptPath;
+      await updateBatch(String(row.id), { script_path: scriptPath });
+    }
     return signedArtifact(user, row, artifact[2]);
   }
   const printData = match(route, /^userman\/library\/([0-9a-f-]{36})\/print-data$/i);
