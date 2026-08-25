@@ -1,6 +1,8 @@
 const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, oldCardDeleteJob: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, currentBatchStatus: null, backgroundImportStatus: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
 const OLD_CARD_DELETE_CHUNK_SIZE = 5;
+const OLD_CARD_DELETE_STATUS_REFRESH_MS = 1500;
+let oldCardDeleteStatusTimer = null;
 
 function umGenerateSettingsKey() {
   return `${UM_GENERATE_SETTINGS_KEY_PREFIX}.${state.appUser?.id || state.appUser?.email || 'anonymous'}`;
@@ -560,6 +562,7 @@ async function startOldCardDeleteInBackground(names) {
   const job = await api('/api/userman/old-cards/delete-background', { method: 'POST', body: JSON.stringify({ names }) });
   state.oldCardDeleteJob = job;
   renderOldCardDeleteStatus();
+  scheduleOldCardDeleteStatusRefresh();
   return job;
 }
 async function resumeOldCardDeleteInBackground() {
@@ -568,14 +571,33 @@ async function resumeOldCardDeleteInBackground() {
   const queued = await api(`/api/userman/old-cards/delete-background/${encodeURIComponent(job.id)}/resume`, { method: 'POST' });
   state.oldCardDeleteJob = queued;
   renderOldCardDeleteStatus();
+  scheduleOldCardDeleteStatusRefresh();
+}
+function oldCardDeletePageIsVisible() {
+  return !document.hidden && $('#page-um-old-cards')?.classList.contains('active');
+}
+function stopOldCardDeleteStatusRefresh() {
+  if (oldCardDeleteStatusTimer) window.clearTimeout(oldCardDeleteStatusTimer);
+  oldCardDeleteStatusTimer = null;
+}
+function scheduleOldCardDeleteStatusRefresh() {
+  stopOldCardDeleteStatusRefresh();
+  const status = state.oldCardDeleteJob?.status;
+  if (!oldCardDeletePageIsVisible() || !['queued', 'deleting'].includes(status)) return;
+  oldCardDeleteStatusTimer = window.setTimeout(async () => {
+    const refreshed = await refreshOldCardDeleteStatus();
+    if (refreshed) scheduleOldCardDeleteStatusRefresh();
+  }, OLD_CARD_DELETE_STATUS_REFRESH_MS);
 }
 async function refreshOldCardDeleteStatus() {
   try {
     const result = await api('/api/userman/old-cards/delete-background-status');
     state.oldCardDeleteJob = result?.job || null;
     renderOldCardDeleteStatus();
+    return true;
   } catch {
     // Database-only status lookup must never prevent opening the old-card page.
+    return false;
   }
 }
 async function acknowledgeOldCardDeleteStatus() {
@@ -856,6 +878,7 @@ function keepSingleMobileNavSection(openSection) {
 }
 
 async function openPage(page, { fetchRouter = false } = {}) {
+  if (page !== 'um-old-cards') stopOldCardDeleteStatusRefresh();
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.page === page));
   $$('.page').forEach((item) => item.classList.toggle('active', item.id === `page-${page}`));
   const [kicker, title] = pageNames[page];
@@ -884,7 +907,10 @@ async function openPage(page, { fetchRouter = false } = {}) {
     renderGeneratedCards();
   }
   if (page === 'um-library') await loadUserManagerLibrary(); // Supabase-only library data
-  if (page === 'um-old-cards') await refreshOldCardDeleteStatus(); // Supabase-only deletion-job state
+  if (page === 'um-old-cards') {
+    await refreshOldCardDeleteStatus(); // Supabase-only deletion-job state
+    scheduleOldCardDeleteStatusRefresh();
+  }
   if (page === 'um-sessions') renderUserManagerSessions();
   if (page === 'um-report') renderUserManagerReport();
   requestAnimationFrame(() => {
@@ -2145,7 +2171,10 @@ document.addEventListener('click', async (event) => {
 });
 
 initialiseGeneratePreviewResizer();
-
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopOldCardDeleteStatusRefresh();
+  else scheduleOldCardDeleteStatusRefresh();
+});
 (async function initialize() {
   try {
     await cloudReady();
