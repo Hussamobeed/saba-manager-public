@@ -535,39 +535,8 @@ async function downloadCloudArtifact(batchId, type) {
   downloadBlob(filename, response.headers.get('content-type') || 'application/octet-stream', await response.blob());
 }
 
-async function importWithLiveProgress(batchId, onProgress) {
-  await cloudReady();
-  const response = await fetch(window.sabaCloud.functionUrl(`/api/userman/library/${encodeURIComponent(batchId)}/import-stream`), { method: 'POST', headers: await window.sabaCloud.headers() });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) window.sabaCloud.setRouterSessionToken('');
-    throw new Error(payload.error || `Import request failed (${response.status}).`);
-  }
-  if (!response.body) throw new Error('The browser cannot receive live import progress from this connection.');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let completed = null;
-  let streamedError = null;
-  const receive = (line) => {
-    if (!line.trim()) return;
-    const event = JSON.parse(line);
-    if (event.type === 'progress') onProgress?.(event.data);
-    if (event.type === 'complete') completed = event.data;
-    if (event.type === 'error') streamedError = event.data?.message || 'MikroTik rejected the import request.';
-  };
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-    const lines = buffer.split('\n');
-    buffer = lines.pop();
-    lines.forEach(receive);
-    if (done) break;
-  }
-  if (buffer.trim()) receive(buffer);
-  if (streamedError) throw new Error(streamedError);
-  if (!completed) throw new Error('The import stream ended before MikroTik confirmed completion. Open the saved batch and resume it.');
-  return completed;
+async function startBackgroundImport(batchId) {
+  return api(`/api/userman/library/${encodeURIComponent(batchId)}/import-background`, { method: 'POST' });
 }
 
 let toastTimer;
@@ -968,7 +937,10 @@ function importProgressText(batch) {
 
 function importStatusDetails(batch) {
   if (!batch) return { tone: 'pending', title: 'Import status: waiting for a saved batch.', detail: 'Create and save a local batch first; no card is sent to MikroTik before you choose Import.' };
-  if (batch.importStatus === 'importing') return { tone: 'importing', title: 'Import status: sending reviewed cards to MikroTik…', detail: `${importProgressText(batch)}. Each confirmed router chunk is saved locally. Keep this page open until the result is shown.` };
+  if (batch.importStatus === 'importing') {
+    const phase = String(batch.importProgress?.phase || '');
+    return { tone: 'importing', title: phase === 'queued' ? 'حالة الاستيراد: تم وضع الدفعة في الخلفية.' : 'حالة الاستيراد: جارٍ إرسال الكروت إلى MikroTik في الخلفية.', detail: `${importProgressText(batch)}. يُحفظ كل جزء مؤكد تلقائياً؛ يمكنك إغلاق الصفحة والعودة لاحقاً لمراجعة الحالة.` };
+  }
   if (batch.importStatus === 'imported') return { tone: 'success', title: `Import successful: ${batch.importedCount || batch.count || 0} card(s) created on MikroTik.`, detail: batch.importedAt ? `Completed ${formatDate(batch.importedAt)}. This batch is locked to prevent duplicate cards.` : 'This batch is locked to prevent duplicate cards.' };
   if (batch.importStatus === 'failed') return { tone: 'failed', title: 'Import paused: the saved batch can safely resume.', detail: `${importProgressText(batch)}. ${batch.importError || 'The router or connection interrupted the import.'} Select Import again to resume from the last confirmed router chunk.` };
   return { tone: 'pending', title: 'Import status: ready for review.', detail: 'The PDF and script are safely stored locally. Select Import to create these cards on MikroTik.' };
@@ -1793,22 +1765,17 @@ $('#import-current-batch').addEventListener('click', async (event) => {
   const prompt = resuming ? `هل تريد استئناف الاستيراد المحفوظ من ${importProgressText(state.currentBatchStatus)}؟ لن تتكرر الكروت التي تم استيرادها سابقاً.` : `هل تريد استيراد ${state.generatedUsers.length} كرتاً تمت مراجعتها في هذه الدفعة إلى MikroTik الآن؟ سيؤدي ذلك إلى إنشاء حسابات يوزرمنجر.`;
   if (!state.currentBatchId || !confirm(prompt)) return;
   button.disabled = true;
-  state.currentBatchStatus = { ...(state.currentBatchStatus || {}), importStatus: 'importing' };
-  renderGeneratedCards();
   try {
-    const imported = await importWithLiveProgress(state.currentBatchId, (progress) => {
-      state.currentBatchStatus = progress;
-      renderGeneratedCards();
-    });
-    state.currentBatchStatus = imported;
+    const queued = await startBackgroundImport(state.currentBatchId);
+    state.currentBatchStatus = queued;
+    state.libraryBatches = state.libraryBatches.map((item) => item.id === queued.id ? queued : item);
     renderGeneratedCards();
-    await loadUserManagerLibrary();
-    toast(`${imported.importedCount} reviewed cards imported to MikroTik.`);
+    renderUserManagerLibrary();
+    toast('بدأ استيراد الكروت في الخلفية. يمكنك إغلاق الصفحة والعودة لاحقاً لمراجعة الحالة.');
   } catch (error) {
-    state.currentBatchStatus = { ...(state.currentBatchStatus || {}), importStatus: 'failed', importError: error.message || 'MikroTik rejected the import request.' };
-    renderGeneratedCards();
-    await loadUserManagerLibrary().catch(() => {});
-    toast(error.message || 'MikroTik rejected the import request.', true);
+    toast(error.message || 'تعذر بدء الاستيراد الخلفي إلى MikroTik.', true);
+  } finally {
+    button.disabled = false;
   }
 });
 $('#open-current-library-batch').addEventListener('click', async () => { await openPage('um-library'); });
@@ -2015,18 +1982,14 @@ document.addEventListener('click', async (event) => {
       if (!batch || !confirm(prompt)) return;
       button.disabled = true;
       try {
-        const imported = await importWithLiveProgress(id, (progress) => {
-          state.libraryBatches = state.libraryBatches.map((item) => item.id === id ? progress : item);
-          if (state.currentBatchId === id) state.currentBatchStatus = progress;
-          renderUserManagerLibrary();
-          renderCurrentBatchImportStatus();
-        });
-        if (state.currentBatchId === id) state.currentBatchStatus = imported;
-        await loadUserManagerLibrary();
-        toast(`${imported.importedCount} cards imported to MikroTik.`);
+        const queued = await startBackgroundImport(id);
+        state.libraryBatches = state.libraryBatches.map((item) => item.id === id ? queued : item);
+        if (state.currentBatchId === id) state.currentBatchStatus = queued;
+        renderUserManagerLibrary();
+        renderCurrentBatchImportStatus();
+        toast('بدأ استيراد الدفعة في الخلفية. يمكنك إغلاق الصفحة والعودة لاحقاً لمراجعة الحالة.');
       } catch (error) {
-        await loadUserManagerLibrary().catch(() => {});
-        toast(error.message || 'MikroTik rejected the import request.', true);
+        toast(error.message || 'تعذر بدء الاستيراد الخلفي إلى MikroTik.', true);
       }
     }
     if (action === 'delete-library-batch') {

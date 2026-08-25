@@ -160,6 +160,18 @@ async function savedConnection(user: User, id: string): Promise<Record<string, u
   return { ...data, password: await decryptSecret(data.encrypted_password), hotspotUrl: data.hotspot_url, router: data.major_version ? { version: data.router_version, boardName: data.board_name, majorVersion: data.major_version, userManagerMode: data.user_manager_mode } : undefined };
 }
 
+async function savedConnectionForBatch(user: User, batch: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const preferredId = String(batch.connection_id || '');
+  if (preferredId) return savedConnection(user, preferredId);
+  const { data, error } = await serviceClient().from('router_connections').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+  if (error) throw new ApiError('Unable to read saved MikroTik devices.', 500);
+  for (const record of data || []) {
+    const connection = { ...record, password: await decryptSecret(record.encrypted_password), hotspotUrl: record.hotspot_url, router: record.major_version ? { version: record.router_version, boardName: record.board_name, majorVersion: record.major_version, userManagerMode: record.user_manager_mode } : undefined } as Record<string, unknown>;
+    if (String(batch.router_key) === await catalogKey(connection)) return connection;
+  }
+  throw new ApiError('No saved MikroTik device matches this batch. Connect to the original saved device and try again.', 404);
+}
+
 function normalizeElements(input: unknown): unknown[] {
   if (!Array.isArray(input) || !input.length || input.length > 8) throw new ApiError('A print template requires at least one text element.');
   return input.map((item) => {
@@ -251,6 +263,46 @@ async function updateBatch(id: string, patch: Record<string, unknown>) {
   if (error) throw new Error(`Unable to update saved batch: ${error.message}`);
   const users = JSON.parse(await decryptSecret(data.encrypted_users));
   return publicBatch(data, users.length);
+}
+
+const backgroundImportBudgetMs = 115_000;
+
+async function runSavedBatchImportInBackground(user: User, batchId: string) {
+  try {
+    const { row, users } = await batchWithUsers(user, batchId);
+    if (row.import_status === 'imported') return;
+    const connection = await savedConnectionForBatch(user, row);
+    if (String(row.router_key) !== await catalogKey(connection)) throw new RouterServiceError('This saved batch belongs to a different MikroTik device. Open that device before importing.', 409);
+
+    const previous = (row.import_progress || {}) as Record<string, unknown>;
+    const startedAt = Date.now();
+    const initialProgress = {
+      phase: 'preparing', totalChunks: Number(previous.totalChunks || 0), completedChunks: Number(previous.completedChunks || 0), currentChunk: null,
+      totalUsers: users.length, completedUsers: Number(previous.completedUsers || 0), updatedAt: new Date().toISOString(),
+    };
+    const importing = await updateBatch(batchId, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
+    const result = await routerService.importUserManagerUsers(connection, { template: row.profile, customer: row.customer, comment: row.comment, users }, {
+      batchId: row.id,
+      startChunk: Number((importing.importProgress as Record<string, unknown>)?.completedChunks || 0),
+      onProgress: async (progress: unknown) => {
+        await updateBatch(batchId, { import_status: 'importing', import_progress: progress });
+        if (Date.now() - startedAt >= backgroundImportBudgetMs) {
+          throw new RouterServiceError('تم إيقاف المهمة مؤقتاً لحماية وقت التشغيل. افتح الملفات المحفوظة واضغط استئناف الاستيراد لإكمال الدفعة من آخر جزء محفوظ.', 408);
+        }
+      },
+    });
+    await updateBatch(batchId, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null });
+  } catch (error) {
+    const message = String((error as Error).message || error).slice(0, 300);
+    await updateBatch(batchId, { import_status: 'failed', import_error: message }).catch(() => {});
+    console.error(`Background User Manager import failed for ${batchId}: ${message}`);
+  }
+}
+
+function startBackgroundTask(task: Promise<unknown>) {
+  const runtime = globalThis as unknown as { EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void } };
+  if (!runtime.EdgeRuntime?.waitUntil) throw new ApiError('Background import is unavailable in this function runtime.');
+  runtime.EdgeRuntime.waitUntil(task);
 }
 
 function routerScript(batch: Record<string, unknown>, users: Array<{ username: string; password: string }>): string {
@@ -483,6 +535,21 @@ async function handle(request: Request): Promise<Response> {
     await admin.from('um_batches').delete().eq('user_id', user.id).eq('id', batchDelete[1]);
     return noContent();
   }
+  const batchBackgroundImport = match(route, /^userman\/library\/([0-9a-f-]{36})\/import-background$/i);
+  if (request.method === 'POST' && batchBackgroundImport) {
+    const { row, users } = await batchWithUsers(user, batchBackgroundImport[1]);
+    if (String(row.router_key) !== routerKey) throw new ApiError('Saved batch was not found for this router.', 404);
+    if (row.import_status === 'imported') throw new ApiError('This saved batch was already imported. To avoid duplicate cards, create a new batch instead.', 409);
+    if (row.import_status === 'importing') throw new ApiError('This saved batch is already importing in the background.', 409);
+    const previous = (row.import_progress || {}) as Record<string, unknown>;
+    const queued = await updateBatch(String(row.id), {
+      import_status: 'importing', import_error: null, import_attempted_at: new Date().toISOString(),
+      import_progress: { phase: 'queued', totalChunks: Number(previous.totalChunks || 0), completedChunks: Number(previous.completedChunks || 0), currentChunk: null, totalUsers: users.length, completedUsers: Number(previous.completedUsers || 0), updatedAt: new Date().toISOString() },
+    });
+    startBackgroundTask(runSavedBatchImportInBackground(user, String(row.id)));
+    return response(queued, 202);
+  }
+
   const batchImportStream = match(route, /^userman\/library\/([0-9a-f-]{36})\/import-stream$/i);
   if (request.method === 'POST' && batchImportStream) {
     const { row, users } = await batchWithUsers(user, batchImportStream[1]);
