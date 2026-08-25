@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=31">
+  <link rel="stylesheet" href="/styles.css?v=32">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -81,6 +81,7 @@
         <div class="load-status-row"><span class="load-spinner" aria-hidden="true"></span><strong id="load-status-text">Contacting MikroTik…</strong><span id="load-status-detail">Please wait</span></div>
         <div class="load-track" aria-hidden="true"><span></span></div>
       </div>
+      <div id="background-import-status" class="import-status workspace-import-status" role="status" aria-live="polite" hidden></div>
 
       <section class="page active" id="page-dashboard" aria-label="Dashboard">
         <div class="metrics">
@@ -323,7 +324,7 @@
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
   <script src="/vendor/jspdf.umd.min.js?v=2.5.1"></script>
-  <script type="module" src="/app.js?v=31"></script>
-  <script src="/arabic-ui.js?v=31" defer></script>
+  <script type="module" src="/app.js?v=32"></script>
+  <script src="/arabic-ui.js?v=32" defer></script>
 </body>
 </html>

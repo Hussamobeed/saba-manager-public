@@ -1,4 +1,4 @@
-const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
+const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, currentBatchStatus: null, backgroundImportStatus: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
 const OLD_CARD_DELETE_CHUNK_SIZE = 5;
 
@@ -536,9 +536,55 @@ async function downloadCloudArtifact(batchId, type) {
 }
 
 async function startBackgroundImport(batchId) {
-  return api(`/api/userman/library/${encodeURIComponent(batchId)}/import-background`, { method: 'POST' });
+  const queued = await api(`/api/userman/library/${encodeURIComponent(batchId)}/import-background`, { method: 'POST' });
+  state.backgroundImportStatus = queued;
+  renderBackgroundImportStatus();
+  return queued;
 }
-
+async function refreshBackgroundImportStatus() {
+  try {
+    const result = await api('/api/userman/library/background-status');
+    state.backgroundImportStatus = result?.batch || null;
+    renderBackgroundImportStatus();
+  } catch {
+    // This is a database-only convenience indicator. It must never block access to SABA.
+  }
+}
+function backgroundImportProgressText(batch) {
+  const progress = batch?.importProgress || {};
+  const totalUsers = Number(progress.totalUsers || batch?.count || 0);
+  const completedUsers = Number(progress.completedUsers || 0);
+  const totalChunks = Number(progress.totalChunks || 0);
+  const completedChunks = Number(progress.completedChunks || 0);
+  if (totalChunks > 0) return `${completedUsers} من ${totalUsers} كرتاً تم تأكيدها (${completedChunks} من ${totalChunks} جزءاً)`;
+  return totalUsers ? `تم تأكيد ${completedUsers} من ${totalUsers} كرتاً` : 'لم يُرسل أي كرت بعد';
+}
+function renderBackgroundImportStatus() {
+  const root = $('#background-import-status');
+  if (!root) return;
+  const batch = state.backgroundImportStatus;
+  if (!batch) { root.hidden = true; root.innerHTML = ''; return; }
+  let tone = 'pending';
+  let title = 'آخر حالة لاستيراد الكروت';
+  let detail = backgroundImportProgressText(batch);
+  if (batch.importStatus === 'importing') {
+    tone = 'importing';
+    title = batch.importProgress?.phase === 'queued' ? 'تم استلام أمر الاستيراد في الخلفية.' : 'جارٍ استيراد الكروت إلى MikroTik في الخلفية.';
+    detail = `${backgroundImportProgressText(batch)}. يمكنك إغلاق الصفحة والعودة لاحقاً.`;
+  } else if (batch.importStatus === 'imported') {
+    tone = 'success';
+    title = 'اكتمل آخر استيراد إلى MikroTik.';
+    detail = `تم استيراد ${batch.importedCount || batch.count || 0} كرتاً بنجاح${batch.importedAt ? ` في ${formatDate(batch.importedAt)}` : ''}.`;
+  } else if (batch.importStatus === 'failed') {
+    tone = 'failed';
+    title = 'توقف الاستيراد مؤقتاً ويمكن استئنافه بأمان.';
+    detail = `${backgroundImportProgressText(batch)}. ${batch.importError || 'انقطع الاتصال قبل اكتمال المهمة.'}`;
+  }
+  root.hidden = false;
+  root.className = `import-status workspace-import-status ${tone}`;
+  root.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>الدفعة: ${escapeHtml(batch.name || '—')}</span><span>${escapeHtml(detail)}</span></div><button id="open-background-import-library" class="small-button" type="button">فتح الملفات المحفوظة</button>`;
+  $('#open-background-import-library')?.addEventListener('click', () => openPage('um-library'));
+}
 let toastTimer;
 function toast(message, error = false) {
   const element = $('#toast');
@@ -648,6 +694,7 @@ async function revealWorkspace(connection, { routerConnected = false, refreshSav
   $('#app-view').hidden = false;
   if (refreshSavedConnections) await loadSavedConnections();
   await openPage('dashboard');
+  await refreshBackgroundImportStatus();
 }
 
 async function showApp(connection) {
@@ -1214,6 +1261,9 @@ async function saveGeneratedBatchToLibrary(input, users) {
 async function loadUserManagerLibrary() {
   state.libraryBatches = await withProgress('جارٍ تحميل الملفات المحفوظة…', () => api('/api/userman/library'));
   if (state.currentBatchId) state.currentBatchStatus = state.libraryBatches.find((batch) => batch.id === state.currentBatchId) || state.currentBatchStatus;
+  const latestBackgroundBatch = state.libraryBatches.find((batch) => ['importing', 'failed', 'imported'].includes(batch.importStatus));
+  if (latestBackgroundBatch) state.backgroundImportStatus = latestBackgroundBatch;
+  renderBackgroundImportStatus();
   state.librarySelection = new Set([...state.librarySelection].filter((id) => state.libraryBatches.some((batch) => batch.id === id)));
   renderCurrentBatchImportStatus();
   renderUserManagerLibrary();

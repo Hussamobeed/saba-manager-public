@@ -214,6 +214,10 @@ code { padding: .12rem .25rem; border-radius: .2rem; background: #eef1f7; color:
 .import-status.success strong { color: #166534; }
 .import-status.failed { border-left-color: #dc2626; background: #fef2f2; }
 .import-status.failed strong { color: #991b1b; }
+.workspace-import-status { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 0; margin-bottom: 1rem; }
+.workspace-import-status > div { display: grid; min-width: 0; gap: .28rem; }
+.workspace-import-status .small-button { white-space: nowrap; }
+@media (max-width: 620px) { .workspace-import-status { grid-template-columns: 1fr; align-items: stretch; } .workspace-import-status .small-button { width: 100%; } }
 
 /* Arabic interface and compact help controls */
 html[dir="rtl"] body {

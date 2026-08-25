@@ -449,6 +449,19 @@ async function handle(request: Request): Promise<Response> {
     return noContent();
   }
 
+  if (request.method === 'GET' && route === 'userman/library/background-status') {
+    const { data, error } = await admin.from('um_batches')
+      .select('id, name, import_status, import_progress, import_error, import_attempted_at, imported_at, imported_count, created_at, updated_at')
+      .eq('user_id', user.id)
+      .in('import_status', ['importing', 'failed', 'imported'])
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new ApiError(error.message, 500);
+    const progress = (data?.import_progress || {}) as Record<string, unknown>;
+    const count = Number(progress.totalUsers || data?.imported_count || 0);
+    return response({ batch: data ? publicBatch(data as Record<string, unknown>, count) : null });
+  }
   const active = await routerConnection(request, user);
   if (request.method === 'GET' && route === 'dashboard') return response(await routerService.dashboard(active));
   if (request.method === 'GET' && route === 'vouchers') return response(await routerService.listVouchers(active));
