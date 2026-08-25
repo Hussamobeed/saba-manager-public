@@ -1,4 +1,4 @@
-const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, currentBatchStatus: null, backgroundImportStatus: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
+const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, oldCardDeleteJob: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, currentBatchStatus: null, backgroundImportStatus: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
 const OLD_CARD_DELETE_CHUNK_SIZE = 5;
 
@@ -556,6 +556,35 @@ async function startBackgroundImport(batchId) {
   renderBackgroundImportStatus();
   return queued;
 }
+async function startOldCardDeleteInBackground(names) {
+  const job = await api('/api/userman/old-cards/delete-background', { method: 'POST', body: JSON.stringify({ names }) });
+  state.oldCardDeleteJob = job;
+  renderOldCardDeleteStatus();
+  return job;
+}
+async function resumeOldCardDeleteInBackground() {
+  const job = state.oldCardDeleteJob;
+  if (!job?.id) return;
+  const queued = await api(`/api/userman/old-cards/delete-background/${encodeURIComponent(job.id)}/resume`, { method: 'POST' });
+  state.oldCardDeleteJob = queued;
+  renderOldCardDeleteStatus();
+}
+async function refreshOldCardDeleteStatus() {
+  try {
+    const result = await api('/api/userman/old-cards/delete-background-status');
+    state.oldCardDeleteJob = result?.job || null;
+    renderOldCardDeleteStatus();
+  } catch {
+    // Database-only status lookup must never prevent opening the old-card page.
+  }
+}
+async function acknowledgeOldCardDeleteStatus() {
+  const job = state.oldCardDeleteJob;
+  if (!job?.id) return;
+  const updated = await api(`/api/userman/old-cards/delete-background/${encodeURIComponent(job.id)}/acknowledge`, { method: 'POST' });
+  state.oldCardDeleteJob = updated;
+  renderOldCardDeleteStatus();
+}
 async function refreshBackgroundImportStatus() {
   try {
     const result = await api('/api/userman/library/background-status');
@@ -855,6 +884,7 @@ async function openPage(page, { fetchRouter = false } = {}) {
     renderGeneratedCards();
   }
   if (page === 'um-library') await loadUserManagerLibrary(); // Supabase-only library data
+  if (page === 'um-old-cards') await refreshOldCardDeleteStatus(); // Supabase-only deletion-job state
   if (page === 'um-sessions') renderUserManagerSessions();
   if (page === 'um-report') renderUserManagerReport();
   requestAnimationFrame(() => {
@@ -1345,6 +1375,46 @@ function renderUserManagerSessions() {
     <td>${escapeHtml(session.nasPortId || '—')}</td><td>${escapeHtml(session.uptime || '—')}</td><td>${formatBytes(session.download)} ↓ / ${formatBytes(session.upload)} ↑</td>
     <td><span class="badge ${session.active ? '' : 'offline'}">${session.active ? 'Active' : escapeHtml(session.status || 'Closed')}</span></td>
   </tr>`) : emptyRow(7, state.umSessions.length ? 'لا توجد تقارير استخدام تطابق العرض المختار.' : 'لا توجد تقارير استخدام مسجلة في يوزرمنجر.');
+}
+
+function oldCardDeleteProgressText(job) {
+  const progress = job?.progress || {};
+  const total = Number(progress.totalCards || 0);
+  const completed = Number(progress.completedCards || 0);
+  const deleted = Number(progress.deletedCount || 0);
+  const missing = Number(progress.missingCount || 0);
+  const chunks = Number(progress.totalChunks || 0);
+  const completedChunks = Number(progress.completedChunks || 0);
+  const base = total ? `${completed} من ${total} كرتاً تمت معالجتها (${completedChunks} من ${chunks} أجزاء)` : 'بانتظار بدء المهمة';
+  return `${base} · حُذف ${deleted}${missing ? ` · ${missing} لم تعد موجودة` : ''}`;
+}
+function renderOldCardDeleteStatus() {
+  const root = $('#old-card-delete-status');
+  if (!root) return;
+  const job = state.oldCardDeleteJob;
+  const acknowledged = Boolean(job?.progress?.noticeAcknowledgedAt);
+  if (!job || (acknowledged && job.status === 'completed')) { root.hidden = true; root.innerHTML = ''; return; }
+  let tone = 'pending';
+  let title = 'تم حفظ مهمة حذف الكروت القديمة.';
+  let detail = oldCardDeleteProgressText(job);
+  if (job.status === 'deleting') { tone = 'importing'; title = 'جارٍ حذف الكروت القديمة من MikroTik في الخلفية.'; detail = `${oldCardDeleteProgressText(job)}. يمكنك إغلاق الصفحة والعودة لاحقاً.`; }
+  if (job.status === 'failed') { tone = 'failed'; title = 'توقف حذف الكروت مؤقتاً ويمكن استئنافه بأمان.'; detail = `${oldCardDeleteProgressText(job)}. ${job.error || 'انقطع الاتصال قبل اكتمال المهمة.'}`; }
+  if (job.status === 'completed') { tone = 'success'; title = 'اكتمل حذف الكروت القديمة.'; detail = `${oldCardDeleteProgressText(job)}${job.completedAt ? ` في ${formatDate(job.completedAt)}` : ''}. اضغط تحديث الكروت لرؤية القائمة الحالية.`; }
+  root.hidden = false;
+  root.className = `import-status old-card-delete-status ${tone}`;
+  root.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></div><div class="workspace-import-actions">${job.status === 'failed' ? '<button id="resume-old-card-delete" class="small-button" type="button">استئناف الحذف</button>' : ''}${job.status === 'completed' ? '<button id="acknowledge-old-card-delete" class="small-button" type="button">تمت المشاهدة</button>' : ''}<button id="refresh-old-cards-after-delete" class="small-button" type="button">تحديث الكروت</button></div>`;
+  $('#acknowledge-old-card-delete')?.addEventListener('click', async () => {
+    try { await acknowledgeOldCardDeleteStatus(); }
+    catch (error) { toast(error.message || 'تعذر تسجيل مشاهدة التنويه.', true); }
+  });
+  $('#resume-old-card-delete')?.addEventListener('click', async () => {
+    try { await resumeOldCardDeleteInBackground(); toast('تمت إعادة وضع حذف الكروت في الخلفية. يمكنك إغلاق الصفحة والعودة لاحقاً.'); }
+    catch (error) { toast(error.message || 'تعذر استئناف حذف الكروت.', true); }
+  });
+  $('#refresh-old-cards-after-delete')?.addEventListener('click', async (event) => {
+    const cards = await withBusy(event.currentTarget, () => loadOldCards());
+    if (cards) toast(`تم تحديث قائمة الكروت: ${cards.length} كرتاً.`);
+  });
 }
 
 function updateOldCardsSelectionControls() {
@@ -1935,47 +2005,14 @@ $('#old-cards-filter-form').addEventListener('submit', async (event) => {
 
 $('#delete-selected-old-cards').addEventListener('click', async (event) => {
   const names = [...state.oldCardSelection];
-  if (!names.length) return toast('Select at least one card before deletion.', true);
-  if (!confirm(`هل تريد حذف ${names.length} كرتاً محدداً من يوزرمنجر؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
-
+  if (!names.length) return toast('حدد كرتاً واحداً على الأقل قبل الحذف.', true);
+  if (!confirm(`هل تريد حذف ${names.length} كرتاً محدداً من يوزرمنجر؟ سيبدأ الحذف في الخلفية ولا يمكن التراجع عن الكروت التي تم تأكيد حذفها.`)) return;
   const button = event.currentTarget;
-  const originalLabel = button.textContent;
-  const deleted = [];
-  const missing = [];
-  let failure = null;
-  button.disabled = true;
-  try {
-    for (let start = 0; start < names.length; start += OLD_CARD_DELETE_CHUNK_SIZE) {
-      const chunk = names.slice(start, start + OLD_CARD_DELETE_CHUNK_SIZE);
-      button.textContent = `جارٍ حذف ${Math.min(start + chunk.length, names.length)} من ${names.length}…`;
-      try {
-        const result = await api('/api/userman/old-cards', { method: 'DELETE', body: JSON.stringify({ names: chunk }) });
-        deleted.push(...(Array.isArray(result?.deleted) ? result.deleted : []));
-        missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
-      } catch (error) {
-        failure = error;
-        break;
-      }
-    }
-
-    const removed = new Set([...deleted, ...missing]);
-    if (removed.size) {
-      state.oldCards = state.oldCards.filter((card) => !removed.has(card.username));
-      removed.forEach((name) => state.oldCardSelection.delete(name));
-      renderOldCards();
-    }
-
-    if (failure) {
-      toast(`تم حذف ${deleted.length} كرتاً قبل توقف العملية. بقيت الكروت التي لم تُحذف محددة؛ حاول حذفها مرة أخرى. ${failure.message || ''}`.trim(), true);
-    } else {
-      state.oldCardSelection.clear();
-      renderOldCards();
-      toast(`تم حذف ${deleted.length} كرتاً.${missing.length ? ` ${missing.length} كرتاً لم تعد موجودة.` : ''}`);
-    }
-  } finally {
-    button.disabled = false;
-    button.textContent = originalLabel;
-  }
+  const job = await withBusy(button, () => startOldCardDeleteInBackground(names));
+  if (!job) return;
+  state.oldCardSelection.clear();
+  renderOldCards();
+  toast('بدأ حذف الكروت في الخلفية. يمكنك إغلاق الصفحة والعودة لاحقاً لمراجعة الحالة.');
 });
 
 $('#select-all-old-cards').addEventListener('change', (event) => {

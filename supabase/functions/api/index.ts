@@ -266,6 +266,79 @@ async function updateBatch(id: string, patch: Record<string, unknown>) {
 }
 
 const backgroundImportBudgetMs = 115_000;
+const oldCardDeleteChunkSize = 5;
+
+function normalizeOldCardDeleteNames(input: unknown): string[] {
+  const raw = Array.isArray(input) ? input : [];
+  if (!raw.length || raw.length > 2000) throw new ApiError('اختر من كرت واحد إلى 2000 كرت للحذف.', 400);
+  const names = [...new Set(raw.map((item) => String(item || '').trim()))];
+  if (names.some((name) => !name || name.length > 64 || /[\r\n]/.test(name))) throw new ApiError('تحتوي قائمة الكروت المحددة على اسم غير صالح.', 400);
+  return names;
+}
+
+function publicOldCardDeleteJob(row: Record<string, unknown>) {
+  return {
+    id: row.id, status: row.status, progress: row.progress, error: row.error,
+    attemptedAt: row.attempted_at, completedAt: row.completed_at, createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+async function oldCardDeleteJobWithNames(user: User, id: string) {
+  const { data, error } = await serviceClient().from('old_card_delete_jobs').select('*').eq('user_id', user.id).eq('id', id).maybeSingle();
+  if (error || !data) throw new ApiError('لم يتم العثور على مهمة حذف الكروت القديمة.', 404);
+  const names = JSON.parse(await decryptSecret(data.encrypted_names)) as string[];
+  return { row: data as Record<string, unknown>, names };
+}
+
+async function updateOldCardDeleteJob(id: string, patch: Record<string, unknown>) {
+  const { data, error } = await serviceClient().from('old_card_delete_jobs').update(patch).eq('id', id).select().single();
+  if (error) throw new Error(`تعذر حفظ تقدم حذف الكروت القديمة: ${error.message}`);
+  return publicOldCardDeleteJob(data as Record<string, unknown>);
+}
+
+async function runOldCardDeleteInBackground(user: User, jobId: string) {
+  try {
+    const { row, names } = await oldCardDeleteJobWithNames(user, jobId);
+    if (row.status === 'completed') return;
+    const connection = await savedConnectionForBatch(user, row);
+    if (String(row.router_key) !== await catalogKey(connection)) throw new RouterServiceError('هذه المهمة تخص جهاز MikroTik مختلفاً. افتح الجهاز الأصلي ثم استأنف الحذف.', 409);
+
+    const previous = (row.progress || {}) as Record<string, unknown>;
+    const totalChunks = Math.ceil(names.length / oldCardDeleteChunkSize);
+    let completedChunks = Math.max(0, Math.min(totalChunks, Number(previous.completedChunks || 0)));
+    let completedCards = Math.max(0, Number(previous.completedCards || 0));
+    let deletedCount = Math.max(0, Number(previous.deletedCount || 0));
+    let missingCount = Math.max(0, Number(previous.missingCount || 0));
+    const startedAt = Date.now();
+    await updateOldCardDeleteJob(jobId, {
+      status: 'deleting', error: null, attempted_at: new Date().toISOString(),
+      progress: { phase: 'deleting', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: completedChunks + 1, updatedAt: new Date().toISOString() },
+    });
+
+    for (let chunkIndex = completedChunks; chunkIndex < totalChunks; chunkIndex += 1) {
+      const chunk = names.slice(chunkIndex * oldCardDeleteChunkSize, (chunkIndex + 1) * oldCardDeleteChunkSize);
+      const result = await routerService.deleteOldUserManagerCards(connection, chunk);
+      completedChunks = chunkIndex + 1;
+      completedCards += chunk.length;
+      deletedCount += result.deleted.length;
+      missingCount += result.missing.length;
+      await updateOldCardDeleteJob(jobId, {
+        status: 'deleting',
+        progress: { phase: 'deleting', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: completedChunks < totalChunks ? completedChunks + 1 : null, updatedAt: new Date().toISOString() },
+      });
+      if (Date.now() - startedAt >= backgroundImportBudgetMs) throw new RouterServiceError('تم إيقاف حذف الكروت مؤقتاً لحماية وقت التشغيل. افتح الكروت القديمة واضغط استئناف الحذف لإكمال المهمة من آخر جزء محفوظ.', 408);
+    }
+
+    await updateOldCardDeleteJob(jobId, {
+      status: 'completed', completed_at: new Date().toISOString(), error: null,
+      progress: { phase: 'completed', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: null, updatedAt: new Date().toISOString() },
+    });
+  } catch (error) {
+    const message = String((error as Error).message || error).slice(0, 300);
+    await updateOldCardDeleteJob(jobId, { status: 'failed', error: message }).catch(() => {});
+    console.error(`Background old-card deletion failed for ${jobId}: ${message}`);
+  }
+}
 
 async function runSavedBatchImportInBackground(user: User, batchId: string) {
   try {
@@ -470,6 +543,23 @@ async function handle(request: Request): Promise<Response> {
     const count = Number(progress.totalUsers || data?.imported_count || 0);
     return response({ batch: data ? publicBatch(data as Record<string, unknown>, count) : null });
   }
+  if (request.method === 'GET' && route === 'userman/old-cards/delete-background-status') {
+    const { data, error } = await admin.from('old_card_delete_jobs')
+      .select('id, status, progress, error, attempted_at, completed_at, created_at, updated_at')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new ApiError(error.message, 500);
+    return response({ job: data ? publicOldCardDeleteJob(data as Record<string, unknown>) : null });
+  }
+  const acknowledgeOldCardDelete = match(route, /^userman\/old-cards\/delete-background\/([0-9a-f-]{36})\/acknowledge$/i);
+  if (request.method === 'POST' && acknowledgeOldCardDelete) {
+    const { row } = await oldCardDeleteJobWithNames(user, acknowledgeOldCardDelete[1]);
+    if (row.status !== 'completed') throw new ApiError('لا يمكن إخفاء تنويه حذف الكروت قبل اكتمال المهمة.', 409);
+    const previous = (row.progress || {}) as Record<string, unknown>;
+    return response(await updateOldCardDeleteJob(String(row.id), { progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } }));
+  }
   const active = await routerConnection(request, user);
   if (request.method === 'GET' && route === 'dashboard') return response(await routerService.dashboard(active));
   if (request.method === 'GET' && route === 'vouchers') return response(await routerService.listVouchers(active));
@@ -634,6 +724,31 @@ async function handle(request: Request): Promise<Response> {
   if (request.method === 'GET' && route === 'userman/old-cards') {
     const query = Object.fromEntries(new URL(request.url).searchParams.entries());
     return response(await routerService.listOldUserManagerCards(active, query));
+  }
+  if (request.method === 'POST' && route === 'userman/old-cards/delete-background') {
+    if (!active.id) throw new ApiError('احفظ جهاز MikroTik أولاً حتى يمكن متابعة حذف الكروت في الخلفية.', 400);
+    const names = normalizeOldCardDeleteNames((await body(request)).names);
+    const totalChunks = Math.ceil(names.length / oldCardDeleteChunkSize);
+    const { data, error } = await admin.from('old_card_delete_jobs').insert({
+      user_id: user.id, connection_id: active.id, router_key: routerKey,
+      router_version: value(active.router as Record<string, unknown> | undefined, 'majorVersion', ''),
+      encrypted_names: await encryptSecret(JSON.stringify(names)), status: 'queued',
+      progress: { phase: 'queued', totalCards: names.length, totalChunks, completedChunks: 0, completedCards: 0, deletedCount: 0, missingCount: 0, currentChunk: null, updatedAt: new Date().toISOString() },
+    }).select().single();
+    if (error) throw new ApiError(error.message, 500);
+    startBackgroundTask(runOldCardDeleteInBackground(user, String(data.id)));
+    return response(publicOldCardDeleteJob(data as Record<string, unknown>), 202);
+  }
+  const resumeOldCardDelete = match(route, /^userman\/old-cards\/delete-background\/([0-9a-f-]{36})\/resume$/i);
+  if (request.method === 'POST' && resumeOldCardDelete) {
+    const { row } = await oldCardDeleteJobWithNames(user, resumeOldCardDelete[1]);
+    if (String(row.router_key) !== routerKey) throw new ApiError('مهمة الحذف تخص جهاز MikroTik مختلفاً.', 404);
+    if (row.status === 'completed') throw new ApiError('اكتمل حذف هذه الكروت بالفعل.', 409);
+    if (row.status === 'deleting') throw new ApiError('هذه المهمة تعمل في الخلفية بالفعل.', 409);
+    const previous = (row.progress || {}) as Record<string, unknown>;
+    const queued = await updateOldCardDeleteJob(String(row.id), { status: 'queued', error: null, attempted_at: new Date().toISOString(), progress: { ...previous, phase: 'queued', currentChunk: null, updatedAt: new Date().toISOString() } });
+    startBackgroundTask(runOldCardDeleteInBackground(user, String(row.id)));
+    return response(queued, 202);
   }
   if (request.method === 'DELETE' && route === 'userman/old-cards') return response(await routerService.deleteOldUserManagerCards(active, (await body(request)).names));
 

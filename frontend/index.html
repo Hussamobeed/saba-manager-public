@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=33">
+  <link rel="stylesheet" href="/styles.css?v=34">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -310,6 +310,7 @@
             <div class="report-actions"><button class="button primary" type="submit">تحميل الكروت من MikroTik</button></div>
           </form>
           <div class="panel-heading"><p id="old-cards-summary" class="table-summary">حمّل الكروت لعرضها مرتبة من الأقدم إلى الأحدث.</p><button id="delete-selected-old-cards" class="button danger" type="button" disabled>Delete selected cards</button></div>
+          <div id="old-card-delete-status" class="import-status old-card-delete-status" role="status" aria-live="polite" hidden></div>
           <div class="table-view-controls old-cards-profile-control" data-table-view="old-cards">
             <label>ملف يوزرمنجر<select id="old-cards-profile-filter" data-old-cards-profile><option value="">كل الملفات</option></select></label>
           </div>
@@ -324,7 +325,7 @@
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
   <script src="/vendor/jspdf.umd.min.js?v=2.5.1"></script>
-  <script type="module" src="/app.js?v=33"></script>
-  <script src="/arabic-ui.js?v=33" defer></script>
+  <script type="module" src="/app.js?v=34"></script>
+  <script src="/arabic-ui.js?v=34" defer></script>
 </body>
 </html>
