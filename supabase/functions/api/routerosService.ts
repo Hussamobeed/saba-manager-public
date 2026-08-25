@@ -822,8 +822,10 @@ export class RouterOSService {
     return String(comment || '').trim();
   }
 
-  #cardFirstNameMarker() {
-    const date = new Date().toISOString().slice(0, 10);
+  #cardFirstNameMarker(createdLocalDate = '') {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(createdLocalDate))
+      ? String(createdLocalDate)
+      : new Date().toISOString().slice(0, 10);
     return `${CARD_CREATION_MARKER}:${date}`;
   }
 
@@ -1057,7 +1059,7 @@ export class RouterOSService {
       usernames.add(username);
       return { username, password };
     });
-    return { template, comment, customer, users, routerComment: this.#cardComment(comment), routerFirstName: this.#cardFirstNameMarker() };
+    return { template, comment, customer, users, routerComment: this.#cardComment(comment), routerFirstName: this.#cardFirstNameMarker(input.createdLocalDate) };
   }
 
   #validateUserManagerGeneration(input) {

@@ -238,7 +238,7 @@ function normalizeBatch(input: Record<string, unknown>, routerKey: string) {
   return {
     router_key: routerKey, name, router_version: String(input.routerVersion || '').slice(0, 32), profile, customer, comment,
     print_template_id: String(input.printTemplateId || '') || null,
-    print_options: { serial: options.serial !== false, serialStart: num(options.serialStart, 1, 9999999, 1), date: options.date !== false, custom: Boolean(options.custom), password: options.password !== false, profile: options.profile !== false, rows: num(options.rows, 1, 12, 4), columns: num(options.columns, 1, 6, 2) },
+    print_options: { serial: options.serial !== false, serialStart: num(options.serialStart, 1, 9999999, 1), date: options.date !== false, custom: Boolean(options.custom), password: options.password !== false, profile: options.profile !== false, rows: num(options.rows, 1, 12, 4), columns: num(options.columns, 1, 6, 2), createdLocalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(options.createdLocalDate || '')) ? String(options.createdLocalDate) : '' },
     users,
   };
 }
@@ -281,7 +281,7 @@ async function runSavedBatchImportInBackground(user: User, batchId: string) {
       totalUsers: users.length, completedUsers: Number(previous.completedUsers || 0), updatedAt: new Date().toISOString(),
     };
     const importing = await updateBatch(batchId, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
-    const result = await routerService.importUserManagerUsers(connection, { template: row.profile, customer: row.customer, comment: row.comment, users }, {
+    const result = await routerService.importUserManagerUsers(connection, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
       batchId: row.id,
       startChunk: Number((importing.importProgress as Record<string, unknown>)?.completedChunks || 0),
       onProgress: async (progress: unknown) => {
@@ -449,11 +449,19 @@ async function handle(request: Request): Promise<Response> {
     return noContent();
   }
 
+  const acknowledgeBackgroundStatus = match(route, /^userman\/library\/([0-9a-f-]{36})\/acknowledge-background-status$/i);
+  if (request.method === 'POST' && acknowledgeBackgroundStatus) {
+    const { row } = await batchWithUsers(user, acknowledgeBackgroundStatus[1]);
+    if (!['pending', 'imported'].includes(String(row.import_status))) throw new ApiError('لا يمكن إخفاء التنويه قبل اكتمال الاستيراد أو قبل حفظ الدفعة للمراجعة.', 409);
+    const previous = (row.import_progress || {}) as Record<string, unknown>;
+    const updated = await updateBatch(String(row.id), { import_progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } });
+    return response(updated);
+  }
   if (request.method === 'GET' && route === 'userman/library/background-status') {
     const { data, error } = await admin.from('um_batches')
       .select('id, name, import_status, import_progress, import_error, import_attempted_at, imported_at, imported_count, created_at, updated_at')
       .eq('user_id', user.id)
-      .in('import_status', ['importing', 'failed', 'imported'])
+      .in('import_status', ['pending', 'importing', 'failed', 'imported'])
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -577,7 +585,7 @@ async function handle(request: Request): Promise<Response> {
             const initialProgress = { phase: 'preparing', totalChunks: Number((row.import_progress as Record<string, unknown>)?.totalChunks || 0), completedChunks: Number((row.import_progress as Record<string, unknown>)?.completedChunks || 0), currentChunk: null, totalUsers: users.length, completedUsers: Number((row.import_progress as Record<string, unknown>)?.completedUsers || 0), updatedAt: new Date().toISOString() };
             const importing = await updateBatch(row.id as string, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
             send('progress', importing);
-            const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, users }, {
+            const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
               batchId: row.id,
               startChunk: Number((importing.importProgress as Record<string, unknown>)?.completedChunks || 0),
               onProgress: async (progress: unknown) => {
@@ -606,7 +614,7 @@ async function handle(request: Request): Promise<Response> {
     if (row.import_status === 'imported') throw new ApiError('This saved batch was already imported. To avoid duplicate cards, create a new batch instead.', 409);
     const beginning = await updateBatch(row.id as string, { import_status: 'importing', import_error: null, import_attempted_at: new Date().toISOString() });
     try {
-      const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, users }, {
+      const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
         batchId: row.id, startChunk: (beginning.importProgress as Record<string, unknown>)?.completedChunks || 0,
         onProgress: async (progress: unknown) => { await updateBatch(row.id as string, { import_status: 'importing', import_progress: progress }); },
       });

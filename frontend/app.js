@@ -120,8 +120,23 @@ function formatQuota(value) {
   return bytes > 0 ? formatBytes(bytes) : 'Unlimited';
 }
 
+const DEVICE_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+function deviceDateParts(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: DEVICE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  return Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+}
+function localCalendarDate(value = new Date()) {
+  const parts = deviceDateParts(value);
+  return parts ? `${parts.year}-${parts.month}-${parts.day}` : '';
+}
+function localBatchName(value = new Date()) {
+  const parts = deviceDateParts(value);
+  return parts ? `دفعة ${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}` : 'دفعة كروت جديدة';
+}
 function formatDate(value) {
-  try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)); } catch { return '—'; }
+  try { return new Intl.DateTimeFormat(undefined, { timeZone: DEVICE_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)); } catch { return '—'; }
 }
 
 function displayRouterTime(value) {
@@ -429,7 +444,7 @@ function voucherValue(key, user = {}, { useBatchPrintOptions = true, layout = ge
     password: options.password ? (Object.prototype.hasOwnProperty.call(user, 'password') ? user.password : previewPassword) : '',
     profile: options.profile ? (user.profile || $('#um-generate-template')?.value || 'Profile') : '',
     serial: options.serial ? String((options.serialStart || 1) + (user.index || 0)) : '',
-    date: options.date ? new Date().toISOString().slice(0, 10) : '',
+    date: options.date ? localCalendarDate() : '',
     customText: options.custom ? (layout.customText || 'SABA Manager') : '',
   };
   return values[key] || '';
@@ -559,14 +574,26 @@ function backgroundImportProgressText(batch) {
   if (totalChunks > 0) return `${completedUsers} من ${totalUsers} كرتاً تم تأكيدها (${completedChunks} من ${totalChunks} جزءاً)`;
   return totalUsers ? `تم تأكيد ${completedUsers} من ${totalUsers} كرتاً` : 'لم يُرسل أي كرت بعد';
 }
+async function acknowledgeBackgroundImportStatus() {
+  const batch = state.backgroundImportStatus;
+  if (!batch?.id) return;
+  try {
+    const updated = await api(`/api/userman/library/${encodeURIComponent(batch.id)}/acknowledge-background-status`, { method: 'POST' });
+    state.backgroundImportStatus = updated;
+    renderBackgroundImportStatus();
+  } catch (error) {
+    toast(error.message || 'تعذر تسجيل مشاهدة التنويه.', true);
+  }
+}
 function renderBackgroundImportStatus() {
   const root = $('#background-import-status');
   if (!root) return;
   const batch = state.backgroundImportStatus;
-  if (!batch) { root.hidden = true; root.innerHTML = ''; return; }
+  const acknowledged = Boolean(batch?.importProgress?.noticeAcknowledgedAt);
+  if (!batch || (acknowledged && batch.importStatus !== 'failed')) { root.hidden = true; root.innerHTML = ''; return; }
   let tone = 'pending';
-  let title = 'آخر حالة لاستيراد الكروت';
-  let detail = backgroundImportProgressText(batch);
+  let title = 'تم حفظ دفعة كروت جديدة.';
+  let detail = 'راجع الكروت من الملفات المحفوظة، ثم اختر الاستيراد إلى MikroTik عندما تكون جاهزاً.';
   if (batch.importStatus === 'importing') {
     tone = 'importing';
     title = batch.importProgress?.phase === 'queued' ? 'تم استلام أمر الاستيراد في الخلفية.' : 'جارٍ استيراد الكروت إلى MikroTik في الخلفية.';
@@ -580,9 +607,11 @@ function renderBackgroundImportStatus() {
     title = 'توقف الاستيراد مؤقتاً ويمكن استئنافه بأمان.';
     detail = `${backgroundImportProgressText(batch)}. ${batch.importError || 'انقطع الاتصال قبل اكتمال المهمة.'}`;
   }
+  const canAcknowledge = ['pending', 'imported'].includes(batch.importStatus);
   root.hidden = false;
   root.className = `import-status workspace-import-status ${tone}`;
-  root.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>الدفعة: ${escapeHtml(batch.name || '—')}</span><span>${escapeHtml(detail)}</span></div><button id="open-background-import-library" class="small-button" type="button">فتح الملفات المحفوظة</button>`;
+  root.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>الدفعة: ${escapeHtml(batch.name || '—')}</span><span>${escapeHtml(detail)}</span></div><div class="workspace-import-actions">${canAcknowledge ? '<button id="acknowledge-background-import" class="small-button" type="button">تمت المشاهدة</button>' : ''}<button id="open-background-import-library" class="small-button" type="button">فتح الملفات المحفوظة</button></div>`;
+  $('#acknowledge-background-import')?.addEventListener('click', acknowledgeBackgroundImportStatus);
   $('#open-background-import-library')?.addEventListener('click', () => openPage('um-library'));
 }
 let toastTimer;
@@ -1070,7 +1099,7 @@ function pdfVoucherValues(batch, template, user, index) {
     password: options.password === false ? '' : (user.password || ''),
     profile: options.profile === false ? '' : (user.profile || batch.profile || ''),
     serial: options.serial === false ? '' : String((Number(options.serialStart) || 1) + index),
-    date: options.date === false ? '' : new Date().toISOString().slice(0, 10),
+    date: options.date === false ? '' : (/^\d{4}-\d{2}-\d{2}$/.test(String(options.createdLocalDate || '')) ? String(options.createdLocalDate) : localCalendarDate()),
     customText: options.custom ? (template.customText || '') : '',
   };
 }
@@ -1245,14 +1274,16 @@ async function saveGeneratedBatchToLibrary(input, users) {
   const saved = await api('/api/userman/library', {
     method: 'POST',
     body: JSON.stringify({
-      name: input.name || '', profile: input.template, customer: input.customer || 'admin', comment: input.comment || '',
+      name: input.name || localBatchName(), profile: input.template, customer: input.customer || 'admin', comment: input.comment || '',
       users: users.map(({ username, password }) => ({ username, password })),
       printTemplateId: state.activePrintTemplateId,
-      printOptions: currentPrintOptions(),
+      printOptions: { ...currentPrintOptions(), createdLocalDate: localCalendarDate() },
     }),
   });
   state.currentBatchId = saved.id;
   state.currentBatchStatus = saved;
+  state.backgroundImportStatus = saved;
+  renderBackgroundImportStatus();
   rememberCurrentBatchPdfData(saved, users);
   renderCurrentBatchImportStatus();
   return saved;
@@ -1261,7 +1292,7 @@ async function saveGeneratedBatchToLibrary(input, users) {
 async function loadUserManagerLibrary() {
   state.libraryBatches = await withProgress('جارٍ تحميل الملفات المحفوظة…', () => api('/api/userman/library'));
   if (state.currentBatchId) state.currentBatchStatus = state.libraryBatches.find((batch) => batch.id === state.currentBatchId) || state.currentBatchStatus;
-  const latestBackgroundBatch = state.libraryBatches.find((batch) => ['importing', 'failed', 'imported'].includes(batch.importStatus));
+  const latestBackgroundBatch = state.libraryBatches.find((batch) => ['pending', 'importing', 'failed', 'imported'].includes(batch.importStatus));
   if (latestBackgroundBatch) state.backgroundImportStatus = latestBackgroundBatch;
   renderBackgroundImportStatus();
   state.librarySelection = new Set([...state.librarySelection].filter((id) => state.libraryBatches.some((batch) => batch.id === id)));
