@@ -1,5 +1,6 @@
 const state = { appUser: null, connection: null, profiles: [], umTemplates: [], umCustomers: [], umCatalogCachedAt: null, umSessions: [], umReport: [], umReportAll: [], umReportRange: null, umReportLoaded: false, oldCards: [], oldCardSelection: new Set(), oldCardsRange: null, tableViews: {}, tableVisible: {}, tablePageRows: {}, printTemplates: [], activePrintTemplateId: '', generatedUsers: [], generatedPage: 1, generatedPageSize: 50, currentBatchId: '', currentBatchPrintData: null, libraryBatches: [], librarySelection: new Set(), layoutDraft: null, activeLayoutElement: 'cardNumber', previewCard: '', previewPassword: '', dragLayout: null };
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
+const OLD_CARD_DELETE_CHUNK_SIZE = 5;
 
 function umGenerateSettingsKey() {
   return `${UM_GENERATE_SETTINGS_KEY_PREFIX}.${state.appUser?.id || state.appUser?.email || 'anonymous'}`;
@@ -1888,18 +1889,44 @@ $('#delete-selected-old-cards').addEventListener('click', async (event) => {
   const names = [...state.oldCardSelection];
   if (!names.length) return toast('Select at least one card before deletion.', true);
   if (!confirm(`هل تريد حذف ${names.length} كرتاً محدداً من يوزرمنجر؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
+
+  const button = event.currentTarget;
+  const originalLabel = button.textContent;
+  const deleted = [];
+  const missing = [];
+  let failure = null;
+  button.disabled = true;
   try {
-    const result = await withBusy(event.currentTarget, () => api('/api/userman/old-cards', { method: 'DELETE', body: JSON.stringify({ names }) }));
-    const deleted = Array.isArray(result?.deleted) ? result.deleted : [];
-    const missing = Array.isArray(result?.missing) ? result.missing : [];
+    for (let start = 0; start < names.length; start += OLD_CARD_DELETE_CHUNK_SIZE) {
+      const chunk = names.slice(start, start + OLD_CARD_DELETE_CHUNK_SIZE);
+      button.textContent = `جارٍ حذف ${Math.min(start + chunk.length, names.length)} من ${names.length}…`;
+      try {
+        const result = await api('/api/userman/old-cards', { method: 'DELETE', body: JSON.stringify({ names: chunk }) });
+        deleted.push(...(Array.isArray(result?.deleted) ? result.deleted : []));
+        missing.push(...(Array.isArray(result?.missing) ? result.missing : []));
+      } catch (error) {
+        failure = error;
+        break;
+      }
+    }
+
     const removed = new Set([...deleted, ...missing]);
-    state.oldCards = state.oldCards.filter((card) => !removed.has(card.username));
-    state.oldCardSelection.clear();
-    renderOldCards();
-    toast(`${deleted.length} card${deleted.length === 1 ? '' : 's'} deleted.${missing.length ? ` ${missing.length} card${missing.length === 1 ? '' : 's'} no longer existed.` : ''}`);
-    await loadOldCards(state.oldCardsRange || {}).catch((error) => toast(`Cards were removed, but automatic refresh failed: ${error.message}`, true));
-  } catch (error) {
-    toast(error.message || 'MikroTik could not delete the selected cards.', true);
+    if (removed.size) {
+      state.oldCards = state.oldCards.filter((card) => !removed.has(card.username));
+      removed.forEach((name) => state.oldCardSelection.delete(name));
+      renderOldCards();
+    }
+
+    if (failure) {
+      toast(`تم حذف ${deleted.length} كرتاً قبل توقف العملية. بقيت الكروت التي لم تُحذف محددة؛ حاول حذفها مرة أخرى. ${failure.message || ''}`.trim(), true);
+    } else {
+      state.oldCardSelection.clear();
+      renderOldCards();
+      toast(`تم حذف ${deleted.length} كرتاً.${missing.length ? ` ${missing.length} كرتاً لم تعد موجودة.` : ''}`);
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = originalLabel;
   }
 });
 
