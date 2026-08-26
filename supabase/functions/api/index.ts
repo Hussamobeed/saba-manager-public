@@ -48,6 +48,19 @@ function publicConnection(connection: Record<string, unknown>) {
   return safe;
 }
 
+function blockedRouterHost(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (['localhost', 'localhost.localdomain', 'metadata.google.internal'].includes(normalized) || normalized.endsWith('.local')) return true;
+  const ipv6 = normalized.includes(':');
+  if (ipv6 && (normalized === '::' || normalized === '::1' || normalized.startsWith('fe80:') || normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('::ffff:127.'))) return true;
+  const ipv4 = normalized.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4) return false;
+  const octets = ipv4.slice(1).map(Number);
+  if (octets.some((part) => part > 255)) return true;
+  const [first, second] = octets;
+  return first === 0 || first === 10 || first === 127 || (first === 169 && second === 254) || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168) || first >= 224;
+}
+
 function normalizeConnection(input: Record<string, unknown>) {
   const host = String(input.host || '').trim();
   const username = String(input.username || '').trim();
@@ -56,6 +69,7 @@ function normalizeConnection(input: Record<string, unknown>) {
   const port = Number(input.port || (input.tls ? 8729 : 8728));
   const hotspotUrl = String(input.hotspotUrl || '').trim().replace(/\/$/, '');
   if (!host || !/^[A-Za-z0-9.:-]+$/.test(host)) throw new ApiError('Enter a valid RouterOS hostname or IP address.');
+  if (blockedRouterHost(host)) throw new ApiError('لا يمكن استخدام عنوان محلي أو عنوان خدمة داخلية كجهاز MikroTik. استخدم عنوان الراوتر العام أو اسم نطاقه.');
   if (!username || username.length > 128 || !password || password.length > 256) throw new ApiError('RouterOS username and password are required.');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ApiError('RouterOS API port must be between 1 and 65535.');
   if (hotspotUrl) {
@@ -258,8 +272,8 @@ async function batchWithUsers(user: User, id: string) {
   return { row: data as Record<string, unknown>, users: JSON.parse(await decryptSecret(data.encrypted_users)) as Array<{ username: string; password: string }> };
 }
 
-async function updateBatch(id: string, patch: Record<string, unknown>) {
-  const { data, error } = await serviceClient().from('um_batches').update(patch).eq('id', id).select().single();
+async function updateBatch(user: User, id: string, patch: Record<string, unknown>) {
+  const { data, error } = await serviceClient().from('um_batches').update(patch).eq('user_id', user.id).eq('id', id).select().single();
   if (error) throw new Error(`Unable to update saved batch: ${error.message}`);
   const users = JSON.parse(await decryptSecret(data.encrypted_users));
   return publicBatch(data, users.length);
@@ -290,8 +304,8 @@ async function oldCardDeleteJobWithNames(user: User, id: string) {
   return { row: data as Record<string, unknown>, names };
 }
 
-async function updateOldCardDeleteJob(id: string, patch: Record<string, unknown>) {
-  const { data, error } = await serviceClient().from('old_card_delete_jobs').update(patch).eq('id', id).select().single();
+async function updateOldCardDeleteJob(user: User, id: string, patch: Record<string, unknown>) {
+  const { data, error } = await serviceClient().from('old_card_delete_jobs').update(patch).eq('user_id', user.id).eq('id', id).select().single();
   if (error) throw new Error(`تعذر حفظ تقدم حذف الكروت القديمة: ${error.message}`);
   return publicOldCardDeleteJob(data as Record<string, unknown>);
 }
@@ -310,7 +324,7 @@ async function runOldCardDeleteInBackground(user: User, jobId: string) {
     let deletedCount = Math.max(0, Number(previous.deletedCount || 0));
     let missingCount = Math.max(0, Number(previous.missingCount || 0));
     const startedAt = Date.now();
-    await updateOldCardDeleteJob(jobId, {
+    await updateOldCardDeleteJob(user, jobId, {
       status: 'deleting', error: null, attempted_at: new Date().toISOString(),
       progress: { phase: 'deleting', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: completedChunks + 1, updatedAt: new Date().toISOString() },
     });
@@ -322,20 +336,20 @@ async function runOldCardDeleteInBackground(user: User, jobId: string) {
       completedCards += chunk.length;
       deletedCount += result.deleted.length;
       missingCount += result.missing.length;
-      await updateOldCardDeleteJob(jobId, {
+      await updateOldCardDeleteJob(user, jobId, {
         status: 'deleting',
         progress: { phase: 'deleting', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: completedChunks < totalChunks ? completedChunks + 1 : null, updatedAt: new Date().toISOString() },
       });
       if (Date.now() - startedAt >= backgroundImportBudgetMs) throw new RouterServiceError('تم إيقاف حذف الكروت مؤقتاً لحماية وقت التشغيل. افتح الكروت القديمة واضغط استئناف الحذف لإكمال المهمة من آخر جزء محفوظ.', 408);
     }
 
-    await updateOldCardDeleteJob(jobId, {
+    await updateOldCardDeleteJob(user, jobId, {
       status: 'completed', completed_at: new Date().toISOString(), error: null,
       progress: { phase: 'completed', totalCards: names.length, totalChunks, completedChunks, completedCards, deletedCount, missingCount, currentChunk: null, updatedAt: new Date().toISOString() },
     });
   } catch (error) {
     const message = String((error as Error).message || error).slice(0, 300);
-    await updateOldCardDeleteJob(jobId, { status: 'failed', error: message }).catch(() => {});
+    await updateOldCardDeleteJob(user, jobId, { status: 'failed', error: message }).catch(() => {});
     console.error(`Background old-card deletion failed for ${jobId}: ${message}`);
   }
 }
@@ -353,21 +367,21 @@ async function runSavedBatchImportInBackground(user: User, batchId: string) {
       phase: 'preparing', totalChunks: Number(previous.totalChunks || 0), completedChunks: Number(previous.completedChunks || 0), currentChunk: null,
       totalUsers: users.length, completedUsers: Number(previous.completedUsers || 0), updatedAt: new Date().toISOString(),
     };
-    const importing = await updateBatch(batchId, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
+    const importing = await updateBatch(user, batchId, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
     const result = await routerService.importUserManagerUsers(connection, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
       batchId: row.id,
       startChunk: Number((importing.importProgress as Record<string, unknown>)?.completedChunks || 0),
       onProgress: async (progress: unknown) => {
-        await updateBatch(batchId, { import_status: 'importing', import_progress: progress });
+        await updateBatch(user, batchId, { import_status: 'importing', import_progress: progress });
         if (Date.now() - startedAt >= backgroundImportBudgetMs) {
           throw new RouterServiceError('تم إيقاف المهمة مؤقتاً لحماية وقت التشغيل. افتح الملفات المحفوظة واضغط استئناف الاستيراد لإكمال الدفعة من آخر جزء محفوظ.', 408);
         }
       },
     });
-    await updateBatch(batchId, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null });
+    await updateBatch(user, batchId, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null });
   } catch (error) {
     const message = String((error as Error).message || error).slice(0, 300);
-    await updateBatch(batchId, { import_status: 'failed', import_error: message }).catch(() => {});
+    await updateBatch(user, batchId, { import_status: 'failed', import_error: message }).catch(() => {});
     console.error(`Background User Manager import failed for ${batchId}: ${message}`);
   }
 }
@@ -534,7 +548,7 @@ async function handle(request: Request): Promise<Response> {
     const { row } = await batchWithUsers(user, acknowledgeBackgroundStatus[1]);
     if (!['pending', 'imported'].includes(String(row.import_status))) throw new ApiError('لا يمكن إخفاء التنويه قبل اكتمال الاستيراد أو قبل حفظ الدفعة للمراجعة.', 409);
     const previous = (row.import_progress || {}) as Record<string, unknown>;
-    const updated = await updateBatch(String(row.id), { import_progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } });
+    const updated = await updateBatch(user, String(row.id), { import_progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } });
     return response(updated);
   }
   if (request.method === 'GET' && route === 'userman/library/background-status') {
@@ -565,7 +579,7 @@ async function handle(request: Request): Promise<Response> {
     const { row } = await oldCardDeleteJobWithNames(user, acknowledgeOldCardDelete[1]);
     if (row.status !== 'completed') throw new ApiError('لا يمكن إخفاء تنويه حذف الكروت قبل اكتمال المهمة.', 409);
     const previous = (row.progress || {}) as Record<string, unknown>;
-    return response(await updateOldCardDeleteJob(String(row.id), { progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } }));
+    return response(await updateOldCardDeleteJob(user, String(row.id), { progress: { ...previous, noticeAcknowledgedAt: new Date().toISOString() } }));
   }
   const active = await routerConnection(request, user);
   if (request.method === 'GET' && route === 'dashboard') return response(await routerService.dashboard(active));
@@ -630,7 +644,7 @@ async function handle(request: Request): Promise<Response> {
     }).select().single();
     if (error) throw new ApiError(error.message, 500);
     const scriptPath = await persistScript(user, data, batch.users);
-    const updated = await updateBatch(data.id, { script_path: scriptPath });
+    const updated = await updateBatch(user, data.id, { script_path: scriptPath });
     return response(updated, 201);
   }
   const artifact = match(route, /^userman\/library\/([0-9a-f-]{36})\/artifact\/(pdf|script)$/i);
@@ -640,7 +654,7 @@ async function handle(request: Request): Promise<Response> {
     if (artifact[2] === 'script' && !row.script_path) {
       const scriptPath = await persistScript(user, row, users);
       row.script_path = scriptPath;
-      await updateBatch(String(row.id), { script_path: scriptPath });
+      await updateBatch(user, String(row.id), { script_path: scriptPath });
     }
     return signedArtifact(user, row, artifact[2]);
   }
@@ -665,7 +679,7 @@ async function handle(request: Request): Promise<Response> {
     if (row.import_status === 'imported') throw new ApiError('This saved batch was already imported. To avoid duplicate cards, create a new batch instead.', 409);
     if (row.import_status === 'importing') throw new ApiError('This saved batch is already importing in the background.', 409);
     const previous = (row.import_progress || {}) as Record<string, unknown>;
-    const queued = await updateBatch(String(row.id), {
+    const queued = await updateBatch(user, String(row.id), {
       import_status: 'importing', import_error: null, import_attempted_at: new Date().toISOString(),
       import_progress: { phase: 'queued', totalChunks: Number(previous.totalChunks || 0), completedChunks: Number(previous.completedChunks || 0), currentChunk: null, totalUsers: users.length, completedUsers: Number(previous.completedUsers || 0), updatedAt: new Date().toISOString() },
     });
@@ -685,21 +699,21 @@ async function handle(request: Request): Promise<Response> {
         queueMicrotask(async () => {
           try {
             const initialProgress = { phase: 'preparing', totalChunks: Number((row.import_progress as Record<string, unknown>)?.totalChunks || 0), completedChunks: Number((row.import_progress as Record<string, unknown>)?.completedChunks || 0), currentChunk: null, totalUsers: users.length, completedUsers: Number((row.import_progress as Record<string, unknown>)?.completedUsers || 0), updatedAt: new Date().toISOString() };
-            const importing = await updateBatch(row.id as string, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
+            const importing = await updateBatch(user, row.id as string, { import_status: 'importing', import_progress: initialProgress, import_error: null, import_attempted_at: new Date().toISOString() });
             send('progress', importing);
             const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
               batchId: row.id,
               startChunk: Number((importing.importProgress as Record<string, unknown>)?.completedChunks || 0),
               onProgress: async (progress: unknown) => {
-                const updated = await updateBatch(row.id as string, { import_status: 'importing', import_progress: progress });
+                const updated = await updateBatch(user, row.id as string, { import_status: 'importing', import_progress: progress });
                 send('progress', updated);
               },
             });
-            const imported = await updateBatch(row.id as string, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null });
+            const imported = await updateBatch(user, row.id as string, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null });
             send('complete', imported);
           } catch (error) {
             const message = String((error as Error).message || error).slice(0, 300);
-            const failed = await updateBatch(row.id as string, { import_status: 'failed', import_error: message }).catch(() => null);
+            const failed = await updateBatch(user, row.id as string, { import_status: 'failed', import_error: message }).catch(() => null);
             send('error', { ...(failed || {}), message });
           } finally {
             controller.close();
@@ -714,15 +728,15 @@ async function handle(request: Request): Promise<Response> {
     const { row, users } = await batchWithUsers(user, batchImport[1]);
     if (String(row.router_key) !== routerKey) throw new ApiError('Saved batch was not found for this router.', 404);
     if (row.import_status === 'imported') throw new ApiError('This saved batch was already imported. To avoid duplicate cards, create a new batch instead.', 409);
-    const beginning = await updateBatch(row.id as string, { import_status: 'importing', import_error: null, import_attempted_at: new Date().toISOString() });
+    const beginning = await updateBatch(user, row.id as string, { import_status: 'importing', import_error: null, import_attempted_at: new Date().toISOString() });
     try {
       const result = await routerService.importUserManagerUsers(active, { template: row.profile, customer: row.customer, comment: row.comment, createdLocalDate: (row.print_options as Record<string, unknown> | null)?.createdLocalDate, users }, {
         batchId: row.id, startChunk: (beginning.importProgress as Record<string, unknown>)?.completedChunks || 0,
-        onProgress: async (progress: unknown) => { await updateBatch(row.id as string, { import_status: 'importing', import_progress: progress }); },
+        onProgress: async (progress: unknown) => { await updateBatch(user, row.id as string, { import_status: 'importing', import_progress: progress }); },
       });
-      return response(await updateBatch(row.id as string, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null }));
+      return response(await updateBatch(user, row.id as string, { import_status: 'imported', imported_count: result.imported, imported_at: new Date().toISOString(), import_error: null }));
     } catch (error) {
-      await updateBatch(row.id as string, { import_status: 'failed', import_error: String((error as Error).message || error).slice(0, 300) });
+      await updateBatch(user, row.id as string, { import_status: 'failed', import_error: String((error as Error).message || error).slice(0, 300) });
       throw error;
     }
   }
@@ -758,7 +772,7 @@ async function handle(request: Request): Promise<Response> {
     if (row.status === 'completed') throw new ApiError('اكتمل حذف هذه الكروت بالفعل.', 409);
     if (row.status === 'deleting') throw new ApiError('هذه المهمة تعمل في الخلفية بالفعل.', 409);
     const previous = (row.progress || {}) as Record<string, unknown>;
-    const queued = await updateOldCardDeleteJob(String(row.id), { status: 'queued', error: null, attempted_at: new Date().toISOString(), progress: { ...previous, phase: 'queued', currentChunk: null, updatedAt: new Date().toISOString() } });
+    const queued = await updateOldCardDeleteJob(user, String(row.id), { status: 'queued', error: null, attempted_at: new Date().toISOString(), progress: { ...previous, phase: 'queued', currentChunk: null, updatedAt: new Date().toISOString() } });
     startBackgroundTask(runOldCardDeleteInBackground(user, String(row.id)));
     return response(queued, 202);
   }
