@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=35">
+  <link rel="stylesheet" href="/styles.css?v=36">
 </head>
 <body>
   <main id="login-view" class="auth-shell">
@@ -76,7 +76,7 @@
         </aside>
     <button id="mobile-nav-backdrop" class="mobile-nav-backdrop" type="button" aria-label="إغلاق القائمة" tabindex="-1"></button>
     <section class="workspace">
-      <header class="topbar"><div><p class="eyebrow" id="page-kicker">SABA MANAGER</p><h1 id="page-title">لوحة التحكم</h1></div><div class="topbar-actions"><button id="mobile-nav-toggle" class="icon-button" type="button" aria-label="فتح القائمة" aria-controls="app-sidebar" aria-expanded="false">☰</button><button id="refresh-button" class="button secondary" type="button">تحديث البيانات</button></div></header>
+      <header class="topbar"><div class="topbar-title"><div><p class="eyebrow" id="page-kicker">SABA MANAGER</p><h1 id="page-title">لوحة التحكم</h1></div><button id="mobile-nav-toggle" class="icon-button" type="button" aria-label="فتح القائمة" aria-controls="app-sidebar" aria-expanded="false">☰</button></div><div class="topbar-actions"><button id="refresh-button" class="button secondary" type="button">تحديث البيانات</button></div></header>
       <div id="load-status" class="load-status" role="status" aria-live="polite" hidden>
         <div class="load-status-row"><span class="load-spinner" aria-hidden="true"></span><strong id="load-status-text">Contacting MikroTik…</strong><span id="load-status-detail">Please wait</span></div>
         <div class="load-track" aria-hidden="true"><span></span></div>
@@ -212,7 +212,7 @@
       <section class="page" id="page-um-library" aria-label="User Manager batch library">
         <article class="panel"><div class="panel-heading"><div><p class="eyebrow">LOCAL BATCH LIBRARY</p><h2>Saved PDF and RouterOS scripts</h2><p>Every locally generated batch is retained here with its PDF and matching import script. Import only after you have reviewed the cards.</p></div><button id="refresh-um-library" class="small-button" type="button">Refresh library</button></div>
           <div class="library-selection-bar"><span id="um-library-selection-status" class="table-summary">لم يتم تحديد أي ملف.</span><button id="download-selected-library-pdf" class="button" type="button" disabled>حفظ المحدد PDF مدموج</button><button id="delete-selected-library-batches" class="button danger" type="button" disabled>حذف الملفات المحددة</button></div>
-          <div class="table-wrap"><table><thead><tr><th><input id="select-all-library-batches" type="checkbox" aria-label="تحديد كل الملفات الظاهرة" disabled></th><th>Batch</th><th>Created</th><th>Cards</th><th>Profile / customer</th><th>PDF grid</th><th>Import status</th><th>Actions</th></tr></thead><tbody id="um-library-table"><tr><td class="empty" colspan="8">افتح «إنشاء كروت يوزرمنجر» لإنشاء دفعة محفوظة.</td></tr></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th><input id="select-all-library-batches" type="checkbox" aria-label="تحديد كل الملفات الظاهرة" disabled></th><th>الدفعة</th><th>تاريخ الحفظ</th><th>الكروت</th><th>ملف يوزرمنجر / العميل</th><th>بادئة الكرت</th><th>حالة الاستيراد</th><th>الإجراءات</th></tr></thead><tbody id="um-library-table"><tr><td class="empty" colspan="8">افتح «إنشاء كروت يوزرمنجر» لإنشاء دفعة محفوظة.</td></tr></tbody></table></div>
         </article>
       </section>
 
@@ -325,7 +325,7 @@
   <script src="/cloud-config.js"></script>
   <script src="/cloud-auth.js"></script>
   <script src="/vendor/jspdf.umd.min.js?v=2.5.1"></script>
-  <script type="module" src="/app.js?v=35"></script>
-  <script src="/arabic-ui.js?v=35" defer></script>
+  <script type="module" src="/app.js?v=36"></script>
+  <script src="/arabic-ui.js?v=36" defer></script>
 </body>
 </html>

@@ -2,7 +2,9 @@ const state = { appUser: null, connection: null, profiles: [], umTemplates: [], 
 const UM_GENERATE_SETTINGS_KEY_PREFIX = 'saba.umGenerateSettings.v1';
 const OLD_CARD_DELETE_CHUNK_SIZE = 5;
 const OLD_CARD_DELETE_STATUS_REFRESH_MS = 1500;
+const BACKGROUND_IMPORT_STATUS_REFRESH_MS = 1500;
 let oldCardDeleteStatusTimer = null;
+let backgroundImportStatusTimer = null;
 
 function umGenerateSettingsKey() {
   return `${UM_GENERATE_SETTINGS_KEY_PREFIX}.${state.appUser?.id || state.appUser?.email || 'anonymous'}`;
@@ -556,6 +558,7 @@ async function startBackgroundImport(batchId) {
   const queued = await api(`/api/userman/library/${encodeURIComponent(batchId)}/import-background`, { method: 'POST' });
   state.backgroundImportStatus = queued;
   renderBackgroundImportStatus();
+  scheduleBackgroundImportStatusRefresh();
   return queued;
 }
 async function startOldCardDeleteInBackground(names) {
@@ -607,13 +610,30 @@ async function acknowledgeOldCardDeleteStatus() {
   state.oldCardDeleteJob = updated;
   renderOldCardDeleteStatus();
 }
+function backgroundImportIsVisible() {
+  return !document.hidden && !$('#app-view')?.hidden;
+}
+function stopBackgroundImportStatusRefresh() {
+  if (backgroundImportStatusTimer) window.clearTimeout(backgroundImportStatusTimer);
+  backgroundImportStatusTimer = null;
+}
+function scheduleBackgroundImportStatusRefresh() {
+  stopBackgroundImportStatusRefresh();
+  if (!backgroundImportIsVisible() || state.backgroundImportStatus?.importStatus !== 'importing') return;
+  backgroundImportStatusTimer = window.setTimeout(async () => {
+    const refreshed = await refreshBackgroundImportStatus();
+    if (refreshed) scheduleBackgroundImportStatusRefresh();
+  }, BACKGROUND_IMPORT_STATUS_REFRESH_MS);
+}
 async function refreshBackgroundImportStatus() {
   try {
     const result = await api('/api/userman/library/background-status');
     state.backgroundImportStatus = result?.batch || null;
     renderBackgroundImportStatus();
+    return true;
   } catch {
     // This is a database-only convenience indicator. It must never block access to SABA.
+    return false;
   }
 }
 function backgroundImportProgressText(batch) {
@@ -725,6 +745,7 @@ function setAuthenticatedConnection(connection, { routerConnected = true } = {})
 }
 
 function showAuthScreen({ setup = false, device = false } = {}) {
+  stopBackgroundImportStatusRefresh();
   state.connection = null;
   $('#app-view').hidden = true;
   $('#login-view').hidden = false;
@@ -775,6 +796,7 @@ async function revealWorkspace(connection, { routerConnected = false, refreshSav
   if (refreshSavedConnections) await loadSavedConnections();
   await openPage('dashboard');
   await refreshBackgroundImportStatus();
+  scheduleBackgroundImportStatusRefresh();
 }
 
 async function showApp(connection) {
@@ -1333,13 +1355,14 @@ async function saveGeneratedBatchToLibrary(input, users) {
       name: input.name || localBatchName(), profile: input.template, customer: input.customer || 'admin', comment: input.comment || '',
       users: users.map(({ username, password }) => ({ username, password })),
       printTemplateId: state.activePrintTemplateId,
-      printOptions: { ...currentPrintOptions(), createdLocalDate: localCalendarDate() },
+      printOptions: { ...currentPrintOptions(), cardPrefix: String(input.prefix || '').trim(), createdLocalDate: localCalendarDate() },
     }),
   });
   state.currentBatchId = saved.id;
   state.currentBatchStatus = saved;
   state.backgroundImportStatus = saved;
   renderBackgroundImportStatus();
+  scheduleBackgroundImportStatusRefresh();
   rememberCurrentBatchPdfData(saved, users);
   renderCurrentBatchImportStatus();
   return saved;
@@ -1351,6 +1374,7 @@ async function loadUserManagerLibrary() {
   const latestBackgroundBatch = state.libraryBatches.find((batch) => ['pending', 'importing', 'failed', 'imported'].includes(batch.importStatus));
   if (latestBackgroundBatch) state.backgroundImportStatus = latestBackgroundBatch;
   renderBackgroundImportStatus();
+  scheduleBackgroundImportStatusRefresh();
   state.librarySelection = new Set([...state.librarySelection].filter((id) => state.libraryBatches.some((batch) => batch.id === id)));
   renderCurrentBatchImportStatus();
   renderUserManagerLibrary();
@@ -1378,7 +1402,7 @@ function renderUserManagerLibrary() {
     <td><strong>${escapeHtml(batch.name)}</strong><br><small>${escapeHtml(batch.comment || 'لا يوجد تعليق')}</small></td>
     <td>${escapeHtml(formatDate(batch.createdAt))}</td><td>${escapeHtml(batch.count)}</td>
     <td>${escapeHtml(batch.profile)}<br><small>${escapeHtml(batch.customer)}</small></td>
-    <td>${escapeHtml(batch.printOptions?.rows || 4)} × ${escapeHtml(batch.printOptions?.columns || 2)}</td>
+    <td>${batch.printOptions?.cardPrefix ? `<strong class="library-card-prefix">${escapeHtml(batch.printOptions.cardPrefix)}</strong><br><small>تسبق الجزء العشوائي</small>` : '<small>بدون بادئة</small>'}</td>
     <td><span class="badge ${batch.importStatus === 'imported' ? '' : batch.importStatus === 'failed' ? 'danger' : 'offline'}">${batch.importStatus === 'imported' ? `تم الاستيراد (${batch.importedCount})` : batch.importStatus === 'importing' ? `جارٍ الاستيراد ${importProgressText(batch)}` : batch.importStatus === 'failed' ? `متوقف مؤقتاً ${importProgressText(batch)}` : 'بانتظار المراجعة'}</span>${batch.importStatus === 'failed' && batch.importError ? `<br><small>${escapeHtml(batch.importError)}</small>` : ''}</td>
     <td><div class="table-actions"><button class="small-button" data-action="download-library-pdf" data-id="${escapeHtml(batch.id)}">PDF</button><button class="small-button" data-action="download-library-script" data-id="${escapeHtml(batch.id)}">حفظ السكربت</button><button class="small-button" data-action="import-library-batch" data-id="${escapeHtml(batch.id)}" ${batch.importStatus === 'imported' || batch.importStatus === 'importing' ? 'disabled' : ''}>${batch.importStatus === 'failed' && Number(batch.importProgress?.completedChunks || 0) > 0 ? 'استئناف الاستيراد' : 'استيراد إلى MikroTik'}</button><button class="small-button danger" data-action="delete-library-batch" data-id="${escapeHtml(batch.id)}">حذف</button></div></td>
   </tr>`).join('') : emptyRow(8, 'لا توجد دفعات محفوظة لهذا الجهاز. أنشئ كروت محلياً أولاً.');
@@ -2172,8 +2196,13 @@ document.addEventListener('click', async (event) => {
 
 initialiseGeneratePreviewResizer();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopOldCardDeleteStatusRefresh();
-  else scheduleOldCardDeleteStatusRefresh();
+  if (document.hidden) {
+    stopOldCardDeleteStatusRefresh();
+    stopBackgroundImportStatusRefresh();
+  } else {
+    scheduleOldCardDeleteStatusRefresh();
+    scheduleBackgroundImportStatusRefresh();
+  }
 });
 (async function initialize() {
   try {

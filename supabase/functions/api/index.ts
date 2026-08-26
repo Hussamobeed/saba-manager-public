@@ -238,7 +238,7 @@ function normalizeBatch(input: Record<string, unknown>, routerKey: string) {
   return {
     router_key: routerKey, name, router_version: String(input.routerVersion || '').slice(0, 32), profile, customer, comment,
     print_template_id: String(input.printTemplateId || '') || null,
-    print_options: { serial: options.serial !== false, serialStart: num(options.serialStart, 1, 9999999, 1), date: options.date !== false, custom: Boolean(options.custom), password: options.password !== false, profile: options.profile !== false, rows: num(options.rows, 1, 12, 4), columns: num(options.columns, 1, 6, 2), createdLocalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(options.createdLocalDate || '')) ? String(options.createdLocalDate) : '' },
+    print_options: { serial: options.serial !== false, serialStart: num(options.serialStart, 1, 9999999, 1), date: options.date !== false, custom: Boolean(options.custom), password: options.password !== false, profile: options.profile !== false, rows: num(options.rows, 1, 12, 4), columns: num(options.columns, 1, 6, 2), cardPrefix: String(options.cardPrefix || '').trim().slice(0, 20), createdLocalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(options.createdLocalDate || '')) ? String(options.createdLocalDate) : '' },
     users,
   };
 }
