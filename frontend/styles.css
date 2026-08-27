@@ -611,3 +611,39 @@ button,input,select,textarea { font:inherit; }
   .topbar-actions { display: flex; width: auto; flex: 0 0 auto; }
   .topbar-actions .button { width: auto; white-space: nowrap; }
 }
+
+/* Final fluid toolbar: its behavior follows the header's available inline space, not the device width. */
+.topbar {
+  container-type: inline-size;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: clamp(.38rem, 1.8cqi, .72rem);
+}
+.topbar-title {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  gap: clamp(.38rem, 1.8cqi, .62rem);
+}
+.topbar-title > div { min-inline-size: 0; overflow: hidden; }
+.topbar .eyebrow,
+.topbar h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  inline-size: auto;
+  min-inline-size: 0;
+}
+.topbar-actions .button {
+  inline-size: auto;
+  min-inline-size: max-content;
+  white-space: nowrap;
+}
+@container (max-width: 23rem) {
+  .topbar .eyebrow { display: none; }
+  .topbar-actions .button { padding-inline: .58rem; font-size: .68rem; }
+}
